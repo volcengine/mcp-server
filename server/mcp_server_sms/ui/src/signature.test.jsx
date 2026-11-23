@@ -81,6 +81,126 @@ it('两步表单使用相同 Arco 控件、固定三种发送类型且不增加�
   });
 });
 
+async function submittedSignature(api) {
+  const user = userEvent.setup();
+  render(<SignatureForm client={api} />);
+  await preview(user);
+  await user.click(screen.getByRole('button', { name: '确认提交' }));
+  await screen.findByText('签名申请已提交');
+  await waitFor(() => expect(screen.getByRole('button', { name: '刷新审核状态' }).disabled).toBe(false));
+  return user;
+}
+
+it('结果页区分提交状态快照与按发送类型刷新的审核结果，不汇总或重复提交', async () => {
+  const api = client();
+  const query = api.query.getMockImplementation();
+  let rows = [
+    { Signature: company.businessCertificateName, ChannelType: 'CN_OTP', Industry: 'universal', Status: 3, StatusDescription: '通过' },
+    { Signature: company.businessCertificateName, ChannelType: 'CN_NTC', Industry: 'universal', Status: 1 },
+    { Signature: company.businessCertificateName, ChannelType: 'CN_MKT', Industry: 'universal', Status: 2, AuditOpinion: '请补充材料' },
+  ];
+  api.query.mockImplementation((action, params) => action === 'ListSignaturesForAgent'
+    ? { List: rows, Total: rows.length } : query(action, params));
+  const user = await submittedSignature(api);
+  const snapshot = screen.getByText('提交时返回状态').closest('.signature-result__detail');
+  const reviews = screen.getByRole('region', { name: '最新审核结果（按发送类型）' });
+  expect(within(snapshot).getByText('审核中')).toBeTruthy();
+  expect(screen.queryByText('本次请求返回状态')).toBeNull();
+  expect(screen.getByText('此状态为提交申请时的返回值，不随刷新更新；当前审核结果请查看下方。')).toBeTruthy();
+  expect(within(reviews).getByText('尚未查询，请点击“刷新审核状态”。')).toBeTruthy();
+
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText('验证码短信（CN_OTP） · 行业：通用');
+  expect(within(reviews).getByText('通知短信（CN_NTC） · 行业：通用')).toBeTruthy();
+  expect(within(reviews).getByText('营销短信（CN_MKT） · 行业：通用')).toBeTruthy();
+  expect(within(reviews).getByText('通过')).toBeTruthy();
+  expect(within(reviews).getByText('审核中')).toBeTruthy();
+  expect(within(reviews).getByText('审核未通过')).toBeTruthy();
+  expect(within(reviews).getByText('请补充材料')).toBeTruthy();
+  expect(within(snapshot).getByText('审核中')).toBeTruthy();
+  expect(within(reviews).queryByText('尚未查询，请点击“刷新审核状态”。')).toBeNull();
+
+  rows = rows.map(row => ({ ...row, Status: 3, StatusDescription: '通过', AuditOpinion: undefined }));
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await waitFor(() => expect(within(reviews).getAllByText('通过')).toHaveLength(3));
+  expect(within(reviews).queryByText('审核中')).toBeNull();
+  expect(within(reviews).queryByText('请补充材料')).toBeNull();
+  expect(within(snapshot).getByText('审核中')).toBeTruthy();
+  expect(api.query).toHaveBeenCalledWith('ListSignaturesForAgent', {
+    Signature: company.businessCertificateName, ExactMatch: true, Page: 1, PageSize: 100,
+  });
+  expect(api.call).toHaveBeenCalledTimes(1);
+  expect(api.report).toHaveBeenCalledTimes(1);
+  expect(api.report).toHaveBeenCalledWith({ form: 'signature', state: 'response_received', applyId: 'application', status: 1 });
+});
+
+it.each([
+  ['universal', '通用'], ['finance', 'finance'], ['other-industry', 'other-industry'],
+  ['Universal', 'Universal'], ['constructor', 'constructor'], ['__proto__', '__proto__'],
+])('行业仅将 universal 映射为通用，其他 key 保持原值：%s', async (industry, label) => {
+  const api = client();
+  const query = api.query.getMockImplementation();
+  const row = { Signature: company.businessCertificateName, ChannelType: 'CN_NTC', Industry: industry, Status: 3 };
+  api.query.mockImplementation((action, params) => action === 'ListSignaturesForAgent'
+    ? { List: [row], Total: 1 } : query(action, params));
+  const user = await submittedSignature(api);
+  const reviews = screen.getByRole('region', { name: '最新审核结果（按发送类型）' });
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText(`通知短信（CN_NTC） · 行业：${label}`);
+  expect(row.Industry).toBe(industry);
+  expect(api.query).toHaveBeenCalledWith('ListSignaturesForAgent', {
+    Signature: company.businessCertificateName, ExactMatch: true, Page: 1, PageSize: 100,
+  });
+});
+
+it('审核查询为空时明确提示并清除上一次记录，不沿用提交状态充当当前审核状态', async () => {
+  const api = client();
+  const user = await submittedSignature(api);
+  const reviews = screen.getByRole('region', { name: '最新审核结果（按发送类型）' });
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText('审核通过');
+  api.query.mockResolvedValueOnce({ List: [], Total: 0 });
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText('暂未查询到签名审核记录，请稍后刷新。');
+  expect(within(reviews).queryByText('审核通过')).toBeNull();
+  expect(within(reviews).queryByText('审核中')).toBeNull();
+  expect(api.call).toHaveBeenCalledTimes(1);
+});
+
+it('审核查询失败保留最近成功查询的结果和提交回执，显示错误且允许再次刷新', async () => {
+  const api = client();
+  const user = await submittedSignature(api);
+  const reviews = screen.getByRole('region', { name: '最新审核结果（按发送类型）' });
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText('审核通过');
+  api.query.mockRejectedValueOnce(new OperationError('审核查询暂时失败', { code: 'ServiceUnavailable' }));
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await screen.findByText('审核查询暂时失败');
+  expect(screen.getByText('错误码：ServiceUnavailable')).toBeTruthy();
+  expect(within(reviews).getByText('以下为最近一次成功查询的签名审核结果，不代表运营商报备状态。')).toBeTruthy();
+  expect(within(reviews).getByText('审核通过')).toBeTruthy();
+  expect(within(screen.getByText('提交时返回状态').closest('.signature-result__detail')).getByText('审核中')).toBeTruthy();
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await waitFor(() => expect(screen.queryByText('审核查询暂时失败')).toBeNull());
+  expect(api.call).toHaveBeenCalledTimes(1);
+});
+
+it('提交响应和查询记录缺少审核状态时显示未提供，不猜测通过或沿用旧状态', async () => {
+  const api = client([], { call: vi.fn().mockResolvedValue({ applyId: 'application' }) });
+  // 使用有效资质完成申请，查询结果不提供可识别的审核状态。
+  api.query.mockImplementation(async action => action === 'GetApplySignatureBind' ? [company]
+    : action === 'GetSubAccountListForAgent' ? { list: [group], total: 1 }
+      : { List: [{ Signature: company.businessCertificateName, ChannelType: 'future-type', Status: 99 }], Total: 1 });
+  const user = await submittedSignature(api);
+  expect(within(screen.getByText('提交时返回状态').closest('.signature-result__detail')).getByText('未提供')).toBeTruthy();
+  const reviews = screen.getByRole('region', { name: '最新审核结果（按发送类型）' });
+  await user.click(within(reviews).getByRole('button', { name: '刷新审核状态' }));
+  await within(reviews).findByText('future-type');
+  expect(within(reviews).getByText('未提供')).toBeTruthy();
+  expect(within(reviews).queryByText('审核通过')).toBeNull();
+  expect(api.call).toHaveBeenCalledTimes(1);
+});
+
 it('基础信息必填校验阻止进入材料步骤，并定位错误字段', async () => {
   const user = userEvent.setup();
   render(<SignatureForm client={client([company, otherCompany])} />);

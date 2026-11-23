@@ -22,6 +22,8 @@ const scenarios = {
       businessInfo: { businessCertificate: material } } },
   ],
   signature: [
+    { id: 'review', label: '提交快照与最新审核结果', signatureReview: true,
+      prefill: { content: '演示科技有限公司', source: 1, signatureIdentificationID: 101, isLimitSubAccount: 0 } },
     { id: 'image', label: '图片回显', prefill: { content: '演示科技', source: 3, signatureIdentificationID: 101,
       isLimitSubAccount: 0, trademark: { trademarkNumber: 'DEMO-001', trademarkFileList: [material] } } },
   ],
@@ -114,6 +116,11 @@ function tool({ name, arguments: args }) {
     const { action } = args.request;
     if (action === 'GetApplySignatureBind') return response([{ id: 101, materialName: '演示企业资质', businessCertificateName: '演示科技有限公司', purpose: 1 }]);
     if (action === 'GetSubAccountListForAgent') return response({ list: [group], total: 1 });
+    if (action === 'ListSignaturesForAgent' && scenario.signatureReview) return response({
+      List: ['CN_OTP', 'CN_NTC', 'CN_MKT'].map(ChannelType => ({
+        Signature: scenario.prefill.content, ChannelType, Industry: 'universal', Status: 3, StatusDescription: '通过',
+      })), Total: 3,
+    });
     if (action === 'ListSignaturesForAgent') return response({ List: [{ Signature: '演示科技', Status: 3, StatusDescription: '审核通过', Usable: true }], Total: 1 });
     if (action === 'ListBatchTemplatesForAgent') return response({ List: [{ TemplateId: 'demo-template', TemplateName: '预约通知', ChannelType: 'CN_NTC',
       TemplateContent: scenario.special ? '使用本次任务正文' : '您预约的服务时间为 ${time}，请准时到店。',

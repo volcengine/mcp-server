@@ -11,6 +11,7 @@ import { SignatureUpload } from './signature-upload.jsx';
 
 export { signaturePreview } from './signature-controller.js';
 const reviewLabels = { 1: '审核中', 2: '审核未通过', 3: '审核通过', 5: '免审', 16: '等待资质审核通过' };
+const industryLabels = new Map([['universal', '通用']]);
 const guide = 'https://www.volcengine.com/docs/6361/1551554';
 
 function SignatureField({ name, label, required, help, error, children }) {
@@ -243,18 +244,29 @@ export function SignatureForm({ client, prefill }) {
       <p>{receipt.abandoned ? '已清理本次填写的草稿和材料。' : '已取得申请编号，审核与报备结果请继续查询。'}</p>
       {receipt.applyId && <>
         <div className="signature-result__detail"><span>申请编号</span><strong>{String(receipt.applyId)}</strong></div>
-        <div className="signature-result__detail"><span>本次请求返回状态</span>
-          <strong>{reviewLabels[receipt.status] ?? '待查询'}</strong></div>
-        <Button loading={operation.busy} onClick={() => operation.run(async () => {
-          setStatuses(page(await client.query('ListSignaturesForAgent', {
-            Signature: receipt.signature, ExactMatch: true, Page: 1, PageSize: 100,
-          }), signatureSchema).rows);
-        })}>刷新审核状态</Button>
-        {statuses?.map((row, index) => <div className="signature-result__detail" key={index}>
-          <span>{[row.ChannelType, row.Industry].filter(Boolean).join(' · ') || '审核结果'}</span>
-          <strong>{row.StatusDescription ?? reviewLabels[row.Status] ?? '未提供'}
-            {row.AuditOpinion && <p>{row.AuditOpinion}</p>}</strong>
-        </div>)}
+        <div className="signature-result__detail"><span>提交时返回状态</span>
+          <strong>{reviewLabels[receipt.status] ?? '未提供'}</strong></div>
+        <p className="signature-result__hint">此状态为提交申请时的返回值，不随刷新更新；当前审核结果请查看下方。</p>
+        <section className="signature-result__reviews" aria-label="最新审核结果（按发送类型）">
+          <h2>最新审核结果（按发送类型）</h2>
+          <p className="signature-result__hint">以下为最近一次成功查询的签名审核结果，不代表运营商报备状态。</p>
+          <Button loading={operation.busy} disabled={operation.busy} onClick={() => operation.run(async () => {
+            setStatuses(page(await client.query('ListSignaturesForAgent', {
+              Signature: receipt.signature, ExactMatch: true, Page: 1, PageSize: 100,
+            }), signatureSchema).rows);
+          })}>刷新审核状态</Button>
+          {statuses === null && <p className="signature-result__hint" role="status">尚未查询，请点击“刷新审核状态”。</p>}
+          {statuses?.length === 0 && <p className="signature-result__hint" role="status">暂未查询到签名审核记录，请稍后刷新。</p>}
+          {statuses?.map((row, index) => {
+            const channelLabel = channels.find(([value]) => value === row.ChannelType)?.[1];
+            return <div className="signature-result__detail" key={index}>
+              <span>{[channelLabel ? `${channelLabel}（${row.ChannelType}）` : row.ChannelType,
+                row.Industry && `行业：${industryLabels.get(row.Industry) ?? row.Industry}`].filter(Boolean).join(' · ') || '审核结果'}</span>
+              <strong>{row.StatusDescription ?? reviewLabels[row.Status] ?? '未提供'}
+                {row.AuditOpinion && <p>{row.AuditOpinion}</p>}</strong>
+            </div>;
+          })}
+        </section>
       </>}
       <Feedback operation={operation} />
     </section>

@@ -11,6 +11,14 @@ body { font-family: var(--font-sans, Inter, "PingFang SC", system-ui, sans-serif
 .sms-app:not(:has(.qualification-wizard)) .wizard-content { padding: 22px; }
 .sms-app:not(:has(.qualification-wizard)) .wizard-body, .sms-app .batch-body { padding: 16px 0; }
 .sms-app .signature-shell { min-height: 0; }
+.sms-app .signature-result .signature-result__hint {
+  margin: 8px 0 20px; color: var(--color-text-3); font-size: 12px; line-height: 1.6; text-align: left;
+}
+.sms-app .signature-result__reviews { margin-top: 24px; text-align: left; }
+.sms-app .signature-result__reviews h2 { margin: 0; font-size: 16px; }
+.sms-app .signature-result__reviews > .arco-btn { margin-bottom: 12px; }
+.sms-app .signature-result__detail { border-color: var(--color-border-2); }
+
 .sms-app .traffic-page { margin: 0 auto; padding: 20px; }
 .sms-app .traffic-card { margin-top: 16px; padding: 20px; }
 .sms-app .batch-section { padding: 22px; }
