@@ -21,7 +21,7 @@
     "ui/src/service.jsx": "8cbc7f98e56ee8946b5232fe80bd2781075d2e58652b5c3c89ebea010adfddd5",
     "ui/src/signature-controller.js": "4a286aac8451f51d1f4b5ef68ffd1c16ab95bf2f8172839e7c5cb157984130c3",
     "ui/src/signature-upload.jsx": "14098d6192751666c4f9731ac5e7a5b60026793bded276f3de6ad859907f2afb",
-    "ui/src/signature.jsx": "6ef2c0e2ed40f960c49af5ad5b61951880468f117921531be9572a3e451f0c66",
+    "ui/src/signature.jsx": "2f20561c97b8f0afc65c713dc07b99e749b27ddd18ebd3b3fc4d60dd47a632bf",
     "ui/src/styles/batch.css": "0649641a146192dc668170bb13fe614cd66d3344e438233d27ade778e4d645da",
     "ui/src/styles/qualification.css": "0d34e20e2e9dad2e3270846863f3862fab6de15ab3453039ed1de6cfc9f1aa63",
     "ui/src/styles/service.css": "6d21c06585b14b9b3ca6b188f82b525433435bc469f4278c81ef6cdaad9924c5",
@@ -33,5 +33,5 @@
     "ui/src/traffic.jsx": "be623f2d93d86401349559aebe196c04524f65d391585e63e73ee1a1cce11348",
     "ui/vite.config.js": "8528c3ae9e50f93872b58562ba2cbb4b4b7c1d2d78e2d9e0b88073579eb69765"
   },
-  "htmlSha256": "18cbd1dcea669a5243d39b30b668898d1637f74525b1045b1211813ef2f46934"
+  "htmlSha256": "fbb38d1dc7b23d25ea94c1ecda9b66f8a4c7307143d732bb9cd03f2e5331324b"
 }

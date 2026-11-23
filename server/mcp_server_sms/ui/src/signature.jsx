@@ -244,9 +244,6 @@ export function SignatureForm({ client, prefill }) {
       <p>{receipt.abandoned ? '已清理本次填写的草稿和材料。' : '已取得申请编号，审核与报备结果请继续查询。'}</p>
       {receipt.applyId && <>
         <div className="signature-result__detail"><span>申请编号</span><strong>{String(receipt.applyId)}</strong></div>
-        <div className="signature-result__detail"><span>提交时返回状态</span>
-          <strong>{reviewLabels[receipt.status] ?? '未提供'}</strong></div>
-        <p className="signature-result__hint">此状态为提交申请时的返回值，不随刷新更新；当前审核结果请查看下方。</p>
         <section className="signature-result__reviews" aria-label="最新审核结果（按发送类型）">
           <h2>最新审核结果（按发送类型）</h2>
           <p className="signature-result__hint">以下为最近一次成功查询的签名审核结果，不代表运营商报备状态。</p>

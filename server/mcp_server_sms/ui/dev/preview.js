@@ -22,7 +22,7 @@ const scenarios = {
       businessInfo: { businessCertificate: material } } },
   ],
   signature: [
-    { id: 'review', label: '提交快照与最新审核结果', signatureReview: true,
+    { id: 'review', label: '提交成功与最新审核结果', signatureReview: true,
       prefill: { content: '演示科技有限公司', source: 1, signatureIdentificationID: 101, isLimitSubAccount: 0 } },
     { id: 'image', label: '图片回显', prefill: { content: '演示科技', source: 3, signatureIdentificationID: 101,
       isLimitSubAccount: 0, trademark: { trademarkNumber: 'DEMO-001', trademarkFileList: [material] } } },
