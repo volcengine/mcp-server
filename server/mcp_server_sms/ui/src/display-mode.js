@@ -1,6 +1,8 @@
 // MCP Apps defines inline/fullscreen/pip; the host decides where its expanded viewer appears.
 // Request expansion once per resource, so returning to the conversation is respected.
-const inputForms = new Set(['qualification', 'signature', 'traffic', 'batch', 'service', 'template']);
+const inputForms = new Set([
+  'qualification', 'signature', 'traffic', 'batch', 'service', 'template', 'overseas_template',
+]);
 
 export function formDisplayPreference(app) {
   let attempted = false;

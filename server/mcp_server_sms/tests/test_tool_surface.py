@@ -13,10 +13,12 @@ from mcp_server_sms.template_checks import validate_template_application
 
 MODEL_TOOLS = {
     "open_qualification_form", "open_signature_form", "open_traffic_form", "open_batch_task_form",
-    "open_template_form", "open_sms_service_onboarding", "preview_sms_send", "send_sms",
+    "open_template_form", "open_overseas_template_form", "open_sms_service_onboarding",
+    "preview_sms_send", "send_sms", "preview_overseas_sms_send", "send_overseas_sms",
     "query_batch_tasks", "query_sms_resources", "get_account_information",
     "get_qualification_requirements", "list_qualifications", "list_templates",
-    "list_second_templates", "list_send_logs", "get_send_statistics", "get_batch_csv_template",
+    "list_second_templates", "list_send_logs",
+    "get_send_statistics", "get_batch_csv_template",
 }
 
 
@@ -24,16 +26,20 @@ async def test_model_tools_expose_only_read_operations_and_confirmable_single_se
     tools = await mcp.list_tools()
     visible = {t.name for t in tools if "model" in (t.meta or {}).get("ui", {}).get("visibility", ["model", "app"])}
     assert visible == MODEL_TOOLS
+    log_schema = next(t.input_schema for t in tools if t.name == "list_send_logs")
+    assert log_schema["additionalProperties"] is False
+    assert {"message_id", "template_id", "mobile", "from_time", "to_time", "page", "page_size"} <= set(log_schema["properties"])
     removed = {"apply_qualification", "apply_signature", "apply_template", "register_traffic_resource",
                "list_message_groups", "get_message_group", "list_signatures", "get_batch_task",
                "list_batch_tasks", "get_batch_upload_url", "manage_sms_service", "upload_sms_file"}
     assert removed.isdisjoint(t.name for t in tools)
+    send_tools = {"send_sms", "send_overseas_sms"}
     for tool in tools:
-        if tool.name in visible and tool.name != "send_sms":
+        if tool.name in visible and tool.name not in send_tools:
             assert tool.annotations.read_only_hint is True
             if tool.name.startswith("open_"):
                 assert "request" not in tool.input_schema["properties"]
-        elif tool.name == "send_sms":
+        elif tool.name in send_tools:
             assert tool.annotations.read_only_hint is False
             assert tool.annotations.idempotent_hint is False
         else:
@@ -112,6 +118,8 @@ async def test_send_requires_preview_and_preserves_confirmed_values(mcp, api_cal
     view = payload(preview)["result"]
     assert view["maskedRecipient"] == "138****0000"
     assert view["renderedContent"] == "内容 原文 "
+    assert view["estimatedSegments"] == 1
+    assert "billingEstimate" not in view
     assert "13800000000" not in json.dumps(view, ensure_ascii=False)
 
     result = await mcp.call_tool("send_sms", {

@@ -51,6 +51,13 @@ export function useOperation() {
   return { run, busy, error, uncertain, clearError: () => setError(null) };
 }
 
+export function ServiceLink({ client, operation, title, url }) {
+  return client.canOpenLinks?.()
+    ? <Button className="service-link" type="text" htmlType="button" disabled={operation.busy}
+      onClick={() => operation.run(() => client.openLink(url))}>{title}</Button>
+    : <span className="service-link-fallback">{title}<code>{url}</code></span>;
+}
+
 export function Feedback({ operation }) {
   if (!operation.error) return null;
   return <Alert className="sms-feedback" type={operation.uncertain ? 'warning' : 'error'}

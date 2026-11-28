@@ -9,24 +9,26 @@
 | 用途 | 工具 |
 | --- | --- |
 | 账号、材料要求和资质 | `get_account_information`、`get_qualification_requirements`、`list_qualifications` |
-| 消息组、签名、引流和运营商报备 | `query_sms_resources` |
+| 共用消息组、国内资源和报备 | `query_sms_resources` |
 | 普通模板及二级绑定详情 | `list_templates`、`list_second_templates` |
-| 单条短信预览和确认发送 | `preview_sms_send`、`send_sms` |
+| 国内单发 / 国际测试发送 | `preview_sms_send`、`send_sms` / `preview_overseas_sms_send`、`send_overseas_sms` |
 | 发送记录和统计 | `list_send_logs`、`get_send_statistics` |
 | 群发任务查询和 CSV 示例 | `query_batch_tasks`、`get_batch_csv_template` |
-| 打开业务页面 | `open_sms_service_onboarding`、`open_qualification_form`、`open_signature_form`、`open_traffic_form`、`open_template_form`、`open_batch_task_form` |
+| 打开业务页面 | `open_sms_service_onboarding`、`open_qualification_form`、`open_signature_form`、`open_traffic_form`、`open_template_form`、`open_overseas_template_form`、`open_batch_task_form` |
 
-全部查询和开表工具都声明 `readOnlyHint=true`。开表不会申请、发码、发送短信或启动群发。自然语言单发先调用 `preview_sms_send`，向客户展示掩码号码和渲染正文；客户明确确认后，把未变化的请求和返回的 `confirmation` 交给 `send_sms`。提交前会重新核对模板和账号范围，参数或资源变化后必须重新预览。多个号码、定时发送和逐号码变量统一使用群发页面。`prefill` 只接受可编辑草稿，不接受业务提交 `request`、校验票据、确认标记或幂等键。用户已经提供的信息可预填，未知项留空。
+全部查询和开表工具都声明 `readOnlyHint=true`。开表不会申请、发码、发送短信或启动群发。自然语言单发先调用 `preview_sms_send`，向客户展示掩码号码和渲染正文；客户明确确认后，把未变化的请求和返回的 `confirmation` 交给 `send_sms`。提交前会重新核对模板和账号范围，参数或资源变化后必须重新预览。国内群发、定时发送和逐号码变量使用群发页面。`prefill` 只接受可编辑草稿，不接受业务提交 `request`、校验票据、确认标记或幂等键。用户已经提供的信息可预填，未知项留空。
 
 已有群发任务通过 `open_batch_task_form({"task":{"subAccount":"消息组 ID","taskId":"任务 ID"}})` 打开管理页；`task` 与新建用的 `prefill` 互斥。查询和打开旧任务不会重建一条任务。
 
 `query_sms_resources` 的 `request.action` 与 `request.params` 使用对应类型：
 
-- 消息组：`GetSubAccountListForAgent`、`GetSubAccountDetail`。
+- 共用消息组：`GetSubAccountListForAgent`、`GetSubAccountDetail`。
 - 签名与群发模板：`ListSignaturesForAgent`、`ListBatchTemplatesForAgent`。
 - 引流：`GetTobTrafficDrivingLinkListForAgent`、`GetTobTrafficDrivingPhoneListForAgent`、`ListRelationTemplateForAgent`、`CheckTrafficDrivingExist`。
 - 运营商报备：`ListThirdTemplate`、`AgentGetSignatureTemplateReportStatus`。
 - 群发正文预检：`ValidateBatchTaskContentForAgent`，只用于模板明确声明的任务级正文。
+
+`list_templates` 默认查询中国大陆模板（可按 `template_id`、`signatures`、`sub_accounts` 筛选）。客户明确指定境外收件地或国际短信商品、类型时，传 `area="overseas"` 和单个消息组（国际公共模板传 `public=true`）。按模板编号查审核状态，成功回执只有申请单号时展示单号；发送可用客户指定的已报备 Sender ID 作为 `From`；客户明确要求试发时再收号码并确认预览。
 
 `query_batch_tasks` 选择 `GetBatchTaskDetail`（`subAccount/taskId`）或 `GetBatchTaskList`（`subAccount/taskName/signature/templateId/pageIndex/pageSize`）。列表未出现任务不能代替按 ID 查询。
 
@@ -41,7 +43,7 @@
 | 文件上传 | `prepare_material_upload`、`complete_material_upload`、`prepare_recipients_upload`、`complete_recipients_upload` |
 | 服务开通 | `get_sms_service_onboarding`、`submit_sms_service_onboarding` |
 | 资质核验 | `recognize_qualification_document`、`check_qualification_enterprise`、`check_qualification_person`、`send_verification_code`、`verify_code` |
-| 申请与引流录入 | `submit_qualification`、`submit_signature`、`preview_template`、`submit_template`、`preview_traffic_resource`、`submit_traffic_resources` |
+| 申请与引流录入 | `submit_qualification`、`submit_signature`、`preview_template`、`submit_template`、`preview_overseas_template`、`submit_overseas_template`、`preview_traffic_resource`、`submit_traffic_resources` |
 | 发送和群发管理 | `send_batch_test_sms`、`create_batch_task`、`start_batch_task`、`cancel_batch_task` |
 
 这些工具声明 `visibility=["app"]`，由遵循规范的宿主从模型工具列表中排除。可见性不是鉴权：每次调用仍校验客户凭据，最终资源权限由短信/IAM 执行。
@@ -50,7 +52,7 @@ OCR、企业和人员核验详细结果固定放在 `_meta["sms/form"]`，没有
 
 ## 页面流程
 
-六种表单共用 `ui://sms/forms.html`，React/Arco 样式由本包维护，不依赖原短信 Skill 的运行环境。
+七种表单共用 `ui://sms/forms.html`，React/Arco 样式由本包维护，不依赖原短信 Skill 的运行环境。
 
 - 资质、签名和引流保留现有填写、上传、核验及确认步骤，支持宿主预填。
 - 模板申请覆盖正文、用途、变量类型、签名、消息组、引流组合和短链选项。正文占位符与变量定义必须一致，动态业务规则和最终审核仍由短信服务判断。

@@ -1,4 +1,4 @@
-"""国内短信补充查询契约；只允许明确列出的只读 Action。"""
+"""国内及国际/港澳台短信补充查询契约；只允许明确列出的只读 Action。"""
 
 from typing import Annotated, Literal
 
@@ -9,6 +9,7 @@ from .models import ApiModel, Channel, Text
 Page = Annotated[int, Field(ge=1)]
 PageSize = Annotated[int, Field(ge=1, le=100)]
 ResourceId = Annotated[int, Field(gt=0)]
+MAX_PUBLIC_TEMPLATE_PAGE = (1 << 31) - 1  # CN 查询契约的 pageIndex 是 int32。
 
 
 class MessageGroupsQuery(ApiModel):
@@ -21,7 +22,7 @@ class MessageGroupsQuery(ApiModel):
 
 
 class SignatureQualificationsQuery(ApiModel):
-    purpose: Literal[0, 1, 2] | None = None
+    purpose: Literal[0, 1, 2] | None = Field(None, description="1 自用，2 他用，0 或省略时查询全部")
 
 
 class SignatureDetailsQuery(ApiModel):

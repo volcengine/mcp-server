@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ServiceForm } from './service.jsx';
+import { SmsApp } from './app.jsx';
 import { OperationError } from './client.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -235,4 +236,63 @@ it('宿主阻断原生 submit 时按钮仍可完成开通', async () => {
     expect(submitEvent).not.toHaveBeenCalled();
     expect(api.call.mock.calls[1]).toEqual(['submit_sms_service_onboarding', { confirmation: 'current-confirmation' }, { write: true }]);
   } finally { document.removeEventListener('submit', submitEvent); }
+});
+
+it('国际/港澳台短信开通携带 product=sms_intl 并展示国际协议与文案', async () => {
+  const user = userEvent.setup();
+  const intlActivation = {
+    ...activation,
+    product: 'sms_intl',
+    protocols: [
+      { id: 68938, title: '产品和服务协议', url: 'https://www.volcengine.com/docs/6256/68938' },
+      { id: 136520, title: '短信服务等级协议（国际/港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' },
+    ],
+  };
+  const api = client(intlActivation, { ...intlActivation, status: 'available', confirmation: undefined, requestId: 'intl-req' });
+  render(<ServiceForm client={api} prefill={{ product: 'sms_intl' }} />);
+  await screen.findByRole('heading', { name: '开通国际/港澳台短信服务' });
+  expect(screen.getByText('短信服务等级协议（国际/港澳台短信）')).toBeTruthy();
+  expect(screen.getByText('查看国际/港澳台短信计费说明')).toBeTruthy();
+  expect(api.call.mock.calls).toEqual([['get_sms_service_onboarding', { product: 'sms_intl' }]]);
+  await consentAndSubmit(user, '同意协议并开通');
+  await screen.findByText('国际/港澳台短信服务已开通');
+  expect(api.call).toHaveBeenCalledWith(
+    'submit_sms_service_onboarding',
+    { confirmation: 'current-confirmation', product: 'sms_intl' },
+    { write: true },
+  );
+  expect(api.report).toHaveBeenCalledWith({
+    form: 'service', product: 'sms_intl', state: 'available', requestId: 'intl-req',
+  });
+});
+
+it('SmsApp 从已取消的国内开通切换到国际开通时重置状态并重新加载', async () => {
+  const user = userEvent.setup();
+  const intlActivation = {
+    ...activation,
+    product: 'sms_intl',
+    protocols: [{ id: 136520, title: '短信服务等级协议（国际/港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' }],
+  };
+  const api = client(activation, intlActivation);
+  const { rerender } = render(<SmsApp
+    client={api}
+    ready
+    supported
+    toolResult={{ structuredContent: { form: 'service', mode: 'input' }, _meta: { 'sms/form': {} } }}
+  />);
+  await screen.findByRole('heading', { name: '开通国内短信服务' });
+  await user.click(screen.getByRole('button', { name: '取消' }));
+  await screen.findByText('已取消开通');
+
+  rerender(<SmsApp
+    client={api}
+    ready
+    supported
+    toolResult={{ structuredContent: { form: 'service', mode: 'input' }, _meta: { 'sms/form': { prefill: { product: 'sms_intl' } } } }}
+  />);
+  await screen.findByRole('heading', { name: '开通国际/港澳台短信服务' });
+  expect(api.call.mock.calls).toEqual([
+    ['get_sms_service_onboarding'],
+    ['get_sms_service_onboarding', { product: 'sms_intl' }],
+  ]);
 });

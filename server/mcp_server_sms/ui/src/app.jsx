@@ -6,11 +6,13 @@ import { TrafficForm } from './traffic.jsx';
 import { BatchForm } from './batch.jsx';
 import { ServiceForm } from './service.jsx';
 import { TemplateForm } from './template.jsx';
+import { OverseasTemplateForm } from './overseas-template.jsx';
 import { Receipt } from './common.jsx';
 
 const forms = {
   qualification: QualificationForm, signature: SignatureForm, traffic: TrafficForm,
   batch: BatchForm, service: ServiceForm, template: TemplateForm,
+  overseas_template: OverseasTemplateForm,
 };
 
 export function SmsApp({ client, toolResult, ready, supported, error }) {
@@ -25,5 +27,7 @@ export function SmsApp({ client, toolResult, ready, supported, error }) {
     id={typeof initial.result === 'number' ? initial.result : initial.result?.applyId ?? initial.result?.taskId}>
     <p>请使用状态查询核对审核、任务和发送结果；恢复页面不会重新提交。</p>
   </Receipt></div>;
-  return <div className="sms-app"><Form client={client} prefill={toolResult._meta?.['sms/form']?.prefill} initialTask={toolResult._meta?.['sms/form']?.task} /></div>;
+  const prefill = toolResult._meta?.['sms/form']?.prefill;
+  const formKey = initial.form === 'service' ? `${initial.form}:${prefill?.product === 'sms_intl' ? 'sms_intl' : 'sms'}` : initial.form;
+  return <div className="sms-app"><Form key={formKey} client={client} prefill={prefill} initialTask={toolResult._meta?.['sms/form']?.task} /></div>;
 }

@@ -1,32 +1,63 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Result, Spin } from '@arco-design/web-react';
 import { IconMessage } from '@arco-design/web-react/icon';
-import { Feedback, useOperation } from './common.jsx';
+import { Feedback, ServiceLink, useOperation } from './common.jsx';
 import { OperationError } from './client.js';
 
-const presentations = {
-  activation: {
-    title: '开通国内短信服务', subtitle: '阅读并同意相关协议后开通服务。',
-    sectionTitle: '服务协议', hint: '请逐项阅读当前版本的协议。',
-    consentText: '我已阅读并同意以上全部协议，并确认开通国内短信服务。',
-    submitLabel: '同意协议并开通',
-    cancelTitle: '已取消开通', cancelDescription: '本次未提交国内短信服务开通请求。',
-    successTitle: '国内短信服务已开通', successDescription: '服务与相关协议已经生效。',
-    failureTitle: '国内短信服务开通未完成',
+const productProfiles = {
+  sms: {
+    name: '国内短信',
+    description: '支持向中国大陆号码发送验证码短信、通知短信、推广/营销短信。',
+    pricingLabel: '查看国内短信计费说明',
+    presentations: {
+      activation: {
+        title: '开通国内短信服务', subtitle: '阅读并同意相关协议后开通服务。',
+        sectionTitle: '服务协议', hint: '请逐项阅读当前版本的协议。',
+        consentText: '我已阅读并同意以上全部协议，并确认开通国内短信服务。',
+        submitLabel: '同意协议并开通',
+        cancelTitle: '已取消开通', cancelDescription: '本次未提交国内短信服务开通请求。',
+        successTitle: '国内短信服务已开通', successDescription: '服务与相关协议已经生效。',
+        failureTitle: '国内短信服务开通未完成',
+      },
+      renewal: {
+        title: '重新签署短信服务协议',
+        subtitle: '短信服务协议已更新，请阅读并重新签署后继续使用国内短信服务。',
+        sectionTitle: '更新协议', hint: '请逐项阅读以下更新后的协议。',
+        consentText: '我已阅读并同意以上更新协议。', submitLabel: '同意并重新签署',
+        cancelTitle: '已取消重新签署', cancelDescription: '本次未重新签署更新后的短信服务协议。',
+        successTitle: '短信服务协议已重新签署', successDescription: '更新后的协议已生效，可继续使用国内短信服务。',
+        failureTitle: '短信服务协议重新签署未完成',
+      },
+    },
   },
-  renewal: {
-    title: '重新签署短信服务协议',
-    subtitle: '短信服务协议已更新，请阅读并重新签署后继续使用国内短信服务。',
-    sectionTitle: '更新协议', hint: '请逐项阅读以下更新后的协议。',
-    consentText: '我已阅读并同意以上更新协议。', submitLabel: '同意并重新签署',
-    cancelTitle: '已取消重新签署', cancelDescription: '本次未重新签署更新后的短信服务协议。',
-    successTitle: '短信服务协议已重新签署', successDescription: '更新后的协议已生效，可继续使用国内短信服务。',
-    failureTitle: '短信服务协议重新签署未完成',
+  sms_intl: {
+    name: '国际/港澳台短信',
+    description: '支持向海外及港澳台地区号码发送国际验证码短信（I18N_OTP）和国际营销短信（I18N_MKT）。',
+    pricingLabel: '查看国际/港澳台短信计费说明',
+    presentations: {
+      activation: {
+        title: '开通国际/港澳台短信服务', subtitle: '阅读并同意相关协议后开通国际/港澳台短信服务。',
+        sectionTitle: '服务协议', hint: '请逐项阅读当前版本的协议（含国际/港澳台短信服务等级协议）。',
+        consentText: '我已阅读并同意以上全部协议，并确认开通国际/港澳台短信服务。',
+        submitLabel: '同意协议并开通',
+        cancelTitle: '已取消开通', cancelDescription: '本次未提交国际/港澳台短信服务开通请求。',
+        successTitle: '国际/港澳台短信服务已开通', successDescription: '服务与相关协议已经生效。',
+        failureTitle: '国际/港澳台短信服务开通未完成',
+      },
+      renewal: {
+        title: '重新签署短信服务协议',
+        subtitle: '短信服务协议已更新，请阅读并重新签署后继续使用国际/港澳台短信服务。',
+        sectionTitle: '更新协议', hint: '请逐项阅读以下更新后的协议。',
+        consentText: '我已阅读并同意以上更新协议。', submitLabel: '同意并重新签署',
+        cancelTitle: '已取消重新签署', cancelDescription: '本次未重新签署更新后的短信服务协议。',
+        successTitle: '短信服务协议已重新签署', successDescription: '更新后的协议已生效，可继续使用国际/港澳台短信服务。',
+        failureTitle: '短信服务协议重新签署未完成',
+      },
+    },
   },
 };
 
 const statusLabels = {
-  available: '国内短信已开通，协议有效',
   activation_required: '等待开通',
   reopening_required: '等待重新开通',
   protocol_confirmation_required: '有待更新的协议',
@@ -57,10 +88,15 @@ function resultDisplay(status, presentation, needsRefresh, uncertain) {
     status: 'error', title: presentation.failureTitle,
     description: needsRefresh ? '请刷新服务状态，重新阅读并确认当前协议。' : statusLabels[status],
   };
-  return { status: 'warning', title: '当前无法办理', description: statusLabels[status] ?? statusLabels.service_state_unknown };
+  return {
+    status: 'warning', title: '当前无法办理',
+    description: statusLabels[status] ?? statusLabels.service_state_unknown,
+  };
 }
 
-export function ServiceForm({ client }) {
+export function ServiceForm({ client, prefill }) {
+  const product = prefill?.product === 'sms_intl' ? 'sms_intl' : 'sms';
+  const profile = productProfiles[product];
   const [view, setView] = useState(null);
   const [intent, setIntent] = useState('activation');
   const [agreed, setAgreed] = useState(false);
@@ -70,8 +106,13 @@ export function ServiceForm({ client }) {
   const ended = useRef(false);
   const pending = useRef(null);
   const operation = useOperation();
+  const report = payload => client.report(
+    product === 'sms_intl' ? { form: 'service', product, ...payload } : { form: 'service', ...payload },
+  );
   const refresh = () => operation.run(async () => {
-    const latest = await client.call('get_sms_service_onboarding');
+    const latest = product === 'sms_intl'
+      ? await client.call('get_sms_service_onboarding', { product })
+      : await client.call('get_sms_service_onboarding');
     if (!live.current || ended.current) return;
     setAgreed(false);
     setNeedsRefresh(false);
@@ -84,22 +125,25 @@ export function ServiceForm({ client }) {
     setView(previous => stale ? { ...latest, status: pending.current, requestId: previous?.requestId } : latest);
     if (latest.status === 'available') {
       pending.current = null;
-      await client.report({ form: 'service', state: 'available' });
+      await report({ state: 'available' });
     }
   });
   useEffect(() => {
     live.current = true;
     refresh();
     return () => { live.current = false; };
-  }, [client]);
-  const presentation = presentations[intent];
+  }, [client, product]);
+  const presentation = profile.presentations[intent];
   const canConfirm = Boolean(view?.confirmation && view.protocols?.length
     && submittableStates.has(view.status) && !pending.current && !needsRefresh && !operation.uncertain && !cancelled);
   const submit = () => operation.run(async () => {
     if (!agreed || !canConfirm || ended.current) return;
     let result;
     try {
-      result = await client.call('submit_sms_service_onboarding', { confirmation: view.confirmation }, { write: true });
+      const args = product === 'sms_intl'
+        ? { confirmation: view.confirmation, product }
+        : { confirmation: view.confirmation };
+      result = await client.call('submit_sms_service_onboarding', args, { write: true });
     } catch (cause) {
       if (live.current) {
         setAgreed(false);
@@ -113,7 +157,7 @@ export function ServiceForm({ client }) {
     if (pendingStates.has(result.status)) pending.current = result.status;
     setView(result);
     setNeedsRefresh(submittableStates.has(result.status));
-    await client.report({ form: 'service', state: result.status, requestId: result.requestId });
+    await report({ state: result.status, requestId: result.requestId });
   }, { mutation: true });
   const abandon = () => operation.run(async () => {
     if (ended.current || pending.current || operation.uncertain) return;
@@ -121,12 +165,8 @@ export function ServiceForm({ client }) {
     setAgreed(false);
     setCancelled(true);
     setView(null);
-    await client.report({ form: 'service', state: 'abandoned' });
+    await report({ state: 'abandoned' });
   });
-  const showLink = (title, url) => client.canOpenLinks?.()
-    ? <Button className="service-link" type="text" htmlType="button" disabled={operation.busy}
-      onClick={() => operation.run(() => client.openLink(url))}>{title}</Button>
-    : <span className="service-link-fallback">{title}<code>{url}</code></span>;
   const feedback = <><Feedback operation={operation} />
     {view?.failure && <Feedback operation={{
       error: { ...view.failure.error, requestId: view.failure.request_id, httpStatus: view.failure.error?.http_status },
@@ -137,9 +177,9 @@ export function ServiceForm({ client }) {
     {view?.requestId && <p>请求编号：{view.requestId}</p>}
     {view?.errorCode != null && <p>错误码：{view.errorCode}</p>}
     {view?.failedDocuments?.length > 0 && <p>签署失败的协议编号 {view.failedDocuments.join('、')}。请刷新后核对。</p>}
-    {view?.pricingUrl && <div>{showLink('查看国内短信计费说明', view.pricingUrl)}</div>}
+    {view?.pricingUrl && <div><ServiceLink client={client} operation={operation} title={profile.pricingLabel} url={view.pricingUrl} /></div>}
     <div className="service-support-actions">
-      {view?.consoleUrl && showLink('打开短信控制台', view.consoleUrl)}
+      {view?.consoleUrl && <ServiceLink client={client} operation={operation} title="打开短信控制台" url={view.consoleUrl} />}
       <Button htmlType="button" loading={operation.busy} disabled={operation.busy} onClick={refresh}>刷新服务状态</Button>
     </div>
   </footer>;
@@ -166,12 +206,13 @@ export function ServiceForm({ client }) {
     <section className="service-panel">
       <div className="service-product">
         <div className="service-product-icon" aria-hidden="true"><IconMessage /></div>
-        <div><h2>国内短信</h2><p>支持向中国大陆号码发送验证码短信、通知短信、推广/营销短信。</p></div>
+        <div><h2>{profile.name}</h2><p>{profile.description}</p></div>
       </div>
       <div className="service-content">
         <h2>{presentation.sectionTitle}</h2><p className="service-hint">{presentation.hint}</p>
         <ol className="service-protocols">{view.protocols.map((protocol, index) => <li key={protocol.id ?? protocol.url}>
-          <span className="service-protocols-index">{index + 1}</span>{showLink(protocol.title, protocol.url)}
+          <span className="service-protocols-index">{index + 1}</span>
+          <ServiceLink client={client} operation={operation} title={protocol.title} url={protocol.url} />
         </li>)}</ol>
         <div className="service-consent"><Checkbox checked={agreed} disabled={operation.busy} onChange={setAgreed}>
           {presentation.consentText}

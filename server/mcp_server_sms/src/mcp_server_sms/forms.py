@@ -14,7 +14,9 @@ from .observability import observe_call
 FORM_URI = "ui://sms/forms.html"
 FORM_META = {"ui": {"resourceUri": FORM_URI, "visibility": ["model", "app"]}}
 APP_ONLY_META = {"ui": {"visibility": ["app"]}}
-FormKind = Literal["qualification", "signature", "traffic", "batch", "service", "template"]
+FormKind = Literal[
+    "qualification", "signature", "traffic", "batch", "service", "template", "overseas_template",
+]
 # 保留工具原有的结构化结果 Schema，同时用 CallToolResult 携带仅给表单的元数据。
 FormToolResult = Annotated[CallToolResult, dict[str, Any]]
 
@@ -24,8 +26,9 @@ _FORM_HELP = {
     "signature": "选择资质、填写签名来源及证明材料，预览后确认提交签名申请。",
     "traffic": "选择录入链接或联系号码，核对备案或归属信息后确认提交。",
     "batch": "选择消息组和模板、上传名单并预览；创建任务与确认启动分别执行。",
-    "service": "核对国内短信服务状态，阅读协议和计费说明后按页面确认。",
+    "service": "核对短信服务状态，阅读协议和计费说明后按页面确认。",
     "template": "填写模板正文、变量和适用范围，由客户在页面确认后申请审核。",
+    "overseas_template": "选择消息组并填写国际/港澳台模板名称、类型、用途和正文，核对后确认提交。",
 }
 
 

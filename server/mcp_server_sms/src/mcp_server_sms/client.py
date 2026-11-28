@@ -40,6 +40,8 @@ class Action:
     timeout: float | None = None
     expose_result: bool = True
     public_result_fields: frozenset[str] | None = None
+    # 需要确认受理状态的写操作声明其业务未决码，并按实际请求阶段标注结果。
+    uncertain_error_codes: frozenset[str] | None = None
 
 
 _RESOURCE_PRIVATE_FIELDS = frozenset({
@@ -128,6 +130,13 @@ ACTIONS = {
     "ActivateSmsProductInOneStep": Action(
         "POST", result_model=ActivationResult,
     ),
+    "GetSmsTemplateList": Action("GET", private_result_fields=_RESOURCE_PRIVATE_FIELDS),
+    "GetPublicTemplateList": Action("GET"),
+    "ApplySmsTemplate": Action(
+        "POST", required_any=("templateId", "id", "applyId", "status", "reviewStatus"),
+        uncertain_error_codes=frozenset({"1999", "SY:0500"}),
+    ),
+    "SendSms": Action("POST", required_any=("MessageID", "MessageId", "MessageIds")),
 }
 
 _CREDENTIAL_FIELDS = frozenset(
@@ -224,7 +233,17 @@ class SmsClient:
         response = await self._request(action, params, credentials)
         if isinstance(response, dict):
             return response
-        return self.decode(action, response, credentials, params=params)
+        result = self.decode(action, response, credentials, params=params)
+        uncertain_codes = ACTIONS[action].uncertain_error_codes
+        if uncertain_codes is not None and not result["success"]:
+            error = result["error"]
+            code = error["code"]
+            # 建单后仍可能读回失败。保留后端错误，仅补充本次写入能否确定。
+            error["outcome_unknown"] = (
+                response.is_server_error or response.status_code == 408 or not code
+                or code == "invalid_response" or str(code) in uncertain_codes
+            )
+        return result
 
     async def material_credentials(self, credentials: Credentials) -> MaterialToken:
         """material_credentials 在服务端提取材料上传 STS，普通 call 始终脱敏。"""
@@ -282,8 +301,11 @@ class SmsClient:
                 **({"timeout": spec.timeout} if spec.timeout is not None else {}),
             )
         except httpx.HTTPError as exc:
+            unknown = None
+            if spec.uncertain_error_codes is not None:
+                unknown = not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
             return failure(
-                action, type(exc).__name__, str(exc), outcome_unknown=None, source="transport"
+                action, type(exc).__name__, str(exc), outcome_unknown=unknown, source="transport"
             )
         return response
 

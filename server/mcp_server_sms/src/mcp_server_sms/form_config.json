@@ -17,6 +17,17 @@
     ],
     "otherProductProtocolIds": [136520, 1359409]
   },
+  "smsIntlOnboarding": {
+    "consoleUrl": "https://console.volcengine.com/sms",
+    "pricingUrl": "https://docs.volcengine.com/docs/sms-service/international-and-hong-kong-macao-and-taiwan-sms?lang=zh",
+    "protocols": [
+      { "id": 68938, "title": "产品和服务协议", "url": "https://www.volcengine.com/docs/6256/68938" },
+      { "id": 67343, "title": "短信服务专用条款", "url": "https://www.volcengine.com/docs/6361/67343" },
+      { "id": 67416, "title": "短信信息管理规范", "url": "https://www.volcengine.com/docs/6361/67416" },
+      { "id": 136520, "title": "短信服务等级协议（国际/港澳台短信）", "url": "https://www.volcengine.com/docs/6361/136520" }
+    ],
+    "otherProductProtocolIds": [66708, 1359409]
+  },
   "qualificationVerification": {
     "appId": 482875,
     "scene": 3,

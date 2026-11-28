@@ -5,6 +5,7 @@ import json
 import jsonref
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.types import CallToolResult, TextContent
 from pydantic import ValidationError
 
@@ -45,8 +46,28 @@ class SmsAPIError(ToolError):
         super().__init__(json.dumps(result, ensure_ascii=False))
 
 
+class _RawArgumentMetadata(FuncMetadata):
+    """用原始 MCP 参数做校验，防止可空字段里的字符串被 SDK 再次解码成 JSON。"""
+
+    def validate_arguments(self, arguments_to_validate: dict) -> dict:
+        return self.arg_model.model_validate(arguments_to_validate).model_dump_one_level()
+
+
 class SmsMCPServer(MCPServer):
     """SmsMCPServer 在协议出口提供可直接消费的内联工具定义。"""
+
+    def tool_with_strict_arguments(self, *, annotations, structured_output):
+        """将同一顶层参数模型用于工具声明与校验，避免 SDK 静默忽略未声明的参数。"""
+        def register(fn):
+            tool = self._tool_manager.add_tool(fn, annotations=annotations, structured_output=structured_output)
+            tool.fn_metadata = _RawArgumentMetadata.model_validate(tool.fn_metadata, from_attributes=True)
+            model = tool.fn_metadata.arg_model
+            model.model_config = {**model.model_config, "extra": "forbid"}
+            model.model_rebuild(force=True)
+            tool.parameters = model.model_json_schema(by_alias=True)
+            return fn
+
+        return register
 
     async def list_tools(self):
         tools = await super().list_tools()

@@ -8,7 +8,7 @@ function fixture(context = { displayMode: 'inline', availableDisplayModes: ['inl
   return { app, prefer: formDisplayPreference(app) };
 }
 
-it.each(['qualification', 'signature', 'traffic', 'batch', 'service', 'template'])(
+it.each(['qualification', 'signature', 'traffic', 'batch', 'service', 'template', 'overseas_template'])(
   '%s 输入表单打开且 MCP Apps 握手完成后请求展开',
   async form => {
     const { app, prefer } = fixture();

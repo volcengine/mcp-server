@@ -11,24 +11,26 @@ The server is not yet open to external customers. This tool surface replaces the
 | Purpose | Tools |
 | --- | --- |
 | Account, requirements, qualifications | `get_account_information`, `get_qualification_requirements`, `list_qualifications` |
-| Resources and carrier reports | `query_sms_resources` |
+| Shared message groups, domestic resources and registrations | `query_sms_resources` |
 | Templates and binding details | `list_templates`, `list_second_templates` |
-| Confirmable single send | `preview_sms_send`, `send_sms` |
+| Domestic single send / international test send | `preview_sms_send`, `send_sms` / `preview_overseas_sms_send`, `send_overseas_sms` |
 | Sending records and statistics | `list_send_logs`, `get_send_statistics` |
 | Batch discovery and CSV example | `query_batch_tasks`, `get_batch_csv_template` |
-| Open forms | `open_sms_service_onboarding`, `open_qualification_form`, `open_signature_form`, `open_traffic_form`, `open_template_form`, `open_batch_task_form` |
+| Open forms | `open_sms_service_onboarding`, `open_qualification_form`, `open_signature_form`, `open_traffic_form`, `open_template_form`, `open_overseas_template_form`, `open_batch_task_form` |
 
-All query and open-form tools declare `readOnlyHint=true`. Opening a form never submits a business operation. A single conversational send uses `preview_sms_send` first, shows the masked recipient and rendered content, then passes the unchanged request and returned confirmation to `send_sms` after explicit user approval. The submit step rechecks template and account scope; changed input or resources require a new preview. Multiple recipients, scheduled sends and per-recipient variables use the batch form. `prefill` contains editable values only; it cannot carry verification tickets, acceptance flags or a submission request. Unknown fields stay empty. File prefills remain subject to host limits; prefer selecting documents in the form.
+All query and open-form tools declare `readOnlyHint=true`. Opening a form never submits a business operation. A single conversational send uses `preview_sms_send` first, shows the masked recipient and rendered content, then passes the unchanged request and returned confirmation to `send_sms` after explicit user approval. The submit step rechecks template and account scope; changed input or resources require a new preview. Domestic bulk messages, scheduled sends and per-recipient variables use the batch form. `prefill` contains editable values only; it cannot carry verification tickets, acceptance flags or a submission request. Unknown fields stay empty. File prefills remain subject to host limits; prefer selecting documents in the form.
 
 `open_batch_task_form({"task":{"subAccount":"<group>","taskId":"<task>"}})` opens an existing task for review/launch/cancel. `task` and `prefill` cannot be supplied together. Querying or opening an existing task never creates another task.
 
 `query_sms_resources` uses `request.action` plus typed `request.params`:
 
-- Message groups: `GetSubAccountListForAgent`, `GetSubAccountDetail`.
+- Shared message groups: `GetSubAccountListForAgent`, `GetSubAccountDetail`.
 - Signatures and batch templates: `ListSignaturesForAgent`, `ListBatchTemplatesForAgent`.
 - Traffic: `GetTobTrafficDrivingLinkListForAgent`, `GetTobTrafficDrivingPhoneListForAgent`, `ListRelationTemplateForAgent`, `CheckTrafficDrivingExist`.
 - Carrier registration: `ListThirdTemplate`, `AgentGetSignatureTemplateReportStatus`.
 - Batch task body validation: `ValidateBatchTaskContentForAgent` (only for templates declaring task-level fields).
+
+`list_templates` defaults to mainland China (optional `template_id`, `signatures`, `sub_accounts`). Switch to the international catalog when the customer specifies an overseas destination or an international SMS product or type: pass `area="overseas"` with one message group, or `public=true` for public templates. Query an application by its template ID; when a receipt contains only an application ID, show the receipt. A customer may supply a registered Sender ID as `From`; request a test number and confirm the preview only for an explicit test send.
 
 `query_batch_tasks` selects `GetBatchTaskDetail` (`subAccount/taskId`) or `GetBatchTaskList` (`subAccount/taskName/signature/templateId/pageIndex/pageSize`). A missing list entry does not replace an exact detail query.
 
@@ -43,14 +45,14 @@ Send and template previews return a `confirmation` object with `expires_at` and 
 | File upload | `prepare_material_upload`, `complete_material_upload`, `prepare_recipients_upload`, `complete_recipients_upload` |
 | Service activation | `get_sms_service_onboarding`, `submit_sms_service_onboarding` |
 | Qualification checks | `recognize_qualification_document`, `check_qualification_enterprise`, `check_qualification_person`, `send_verification_code`, `verify_code` |
-| Business applications | `submit_qualification`, `submit_signature`, `preview_template`, `submit_template`, `preview_traffic_resource`, `submit_traffic_resources` |
+| Business applications | `submit_qualification`, `submit_signature`, `preview_template`, `submit_template`, `preview_overseas_template`, `submit_overseas_template`, `preview_traffic_resource`, `submit_traffic_resources` |
 | Sending and batch management | `send_batch_test_sms`, `create_batch_task`, `start_batch_task`, `cancel_batch_task` |
 
 These tools declare `visibility=["app"]` and must not be offered to the model by a compliant host. Qualification OCR and identity checks always return details through `_meta["sms/form"]`; there is no model-visible override. Metadata still passes through the host and is not end-to-end encrypted.
 
 ## Forms and confirmation
 
-Six forms share `ui://sms/forms.html`. Layout and Arco styles are maintained in this package; the original SMS Skill is not a build or runtime dependency.
+Seven forms share `ui://sms/forms.html`. Layout and Arco styles are maintained in this package; the original SMS Skill is not a build or runtime dependency.
 
 - Qualification, signature and traffic forms preserve their existing upload, validation and review flows.
 - Template applications support editable text, parameter types, signature/group scope, traffic binding combinations and short-link options. Placeholder names and definitions must agree; SMS owns dynamic policy and final review.
