@@ -242,6 +242,7 @@ MCP Server列表 与 **[火山引擎大模型生态广场](https://www.volcengin
 ### **金融财务**  
 
 - **[coin_api_mcp](https://github.com/longmans/coin_api_mcp)**：Provides access to coinmarketcap cryptocurrency data.  
+- **[Contivo 交易员](https://github.com/shaozhengkun123/contivo-trader-mcp)**：自建投资数据库的只读取数服务，提供 A 股/港股/美股/期货日线行情、估值截面、因子值、指数成分与受限 SQL 查询。远程 Streamable HTTP：https://contivo-trader.supersubject.ai/mcp 。  
 
 
 ### **其他**  
