@@ -92,7 +92,7 @@ it('国际模板表单不含签名控件，完整走通预填、核对预览、�
   await user.click(screen.getByRole('button', { name: '刷新审核状态' }));
   await screen.findByText(/本次匹配 21 条，展示 20 条。本次申请单 审核中，正式模板 审核通过/);
   expect(api.call).toHaveBeenCalledWith('list_templates', {
-    sub_accounts: ['intl-grp'], area: 'overseas', template_id: 'ST_intl_1',
+    sub_accounts: ['intl-grp'], area: 'overseas', template_id: 'ST_intl_1', custom_only: true,
   });
 });
 

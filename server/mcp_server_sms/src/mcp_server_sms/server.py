@@ -534,26 +534,22 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         page: Page = 1,
         page_size: PageSize = 20,
         area: Literal["cn", "overseas"] = "cn",
-        public: bool = False,
         name: str | None = None,
         channel_type: OverseasChannel | None = None,
-        recommend: bool = False,
-        variables: list[str] | None = None,
         exact_name: bool = False,
+        custom_only: bool = False,
     ) -> dict[str, Any]:
         """默认查询一页国内普通模板、审核状态和变量（area="cn"），不在 MCP 中做国内内容匹配或缓存。
 
         国内群发模板目录使用 query_sms_resources 的 ListBatchTemplatesForAgent。
-        国际及港澳台模板传 area="overseas"（自建目录指定单个消息组，公共目录传 public=True）；
-        单条推荐传 recommend=True 和 channel_type（变量已固定时传 variables），精确核对同名申请可传 exact_name=True。
+        国际及港澳台模板传 area="overseas"。指定单个消息组时先列自建模板，省略消息组时查公共模板。
+        完整列举按 nextPageIndex 续查，nextSource=public 表示自建已读完。查自建审核传 custom_only=True，核对同名申请可传 exact_name=True。
         """
-        if exact_name and (area != "overseas" or public or recommend or not name):
-            raise ToolError("精确名称查询需要指定国际自建模板名称")
+        if exact_name and (area != "overseas" or not name or not sub_accounts):
+            raise ToolError("精确名称核对需要指定消息组和国际模板名称")
         if area == "cn":
-            if recommend or variables is not None:
-                raise ToolError("国际模板推荐须指定 area=overseas")
-            if public or name is not None or channel_type is not None:
-                raise ToolError("public、name 和 channel_type 仅适用于国际模板")
+            if name is not None or channel_type is not None or custom_only:
+                raise ToolError("name、channel_type 和 custom_only 仅适用于国际模板")
             return await invoke(ctx, "ListSmsTemplateForAgent", {
                 "TemplateId": template_id, "Signatures": signatures,
                 "SubAccounts": sub_accounts, "Page": page, "PageSize": page_size,
@@ -561,10 +557,10 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
 
         credentials = credentials_for(ctx)
         return await list_overseas_templates(
-            lambda action, params: invoke_as(credentials, action, params), public=public,
+            lambda action, params: invoke_as(credentials, action, params),
             sub_accounts=sub_accounts, signatures=signatures, template_id=template_id,
-            name=name, channel_type=channel_type, page=page, page_size=page_size, recommend=recommend,
-            variables=variables, exact_name=exact_name,
+            name=name, channel_type=channel_type, page=page, page_size=page_size,
+            exact_name=exact_name, custom_only=custom_only,
         )
 
     @mcp.tool(annotations=READ, structured_output=True)

@@ -28,7 +28,7 @@
 - 运营商报备：`ListThirdTemplate`、`AgentGetSignatureTemplateReportStatus`。
 - 群发正文预检：`ValidateBatchTaskContentForAgent`，只用于模板明确声明的任务级正文。
 
-`list_templates` 默认查询中国大陆模板（可按 `template_id`、`signatures`、`sub_accounts` 筛选）。客户明确指定境外收件地或国际短信商品、类型时，传 `area="overseas"` 和单个消息组（国际公共模板传 `public=true`）。按模板编号查审核状态，成功回执只有申请单号时展示单号；发送可用客户指定的已报备 Sender ID 作为 `From`；客户明确要求试发时再收号码并确认预览。
+`list_templates` 默认查询中国大陆模板（可按 `template_id`、`signatures`、`sub_accounts` 筛选）。客户明确指定境外收件地或国际短信商品、类型时，传 `area="overseas"` 和单个消息组，先查本组自建模板，每页只返回一个来源，完整列举按 `nextPageIndex` 续查。自建末页的 `nextSource=public` 指向公共目录。省略 `sub_accounts` 可直接查公共模板。查自建申请审核时传原消息组、模板编号和 `custom_only=true`，成功回执只有申请单号时展示单号；发送可用客户指定的已报备 Sender ID 作为 `From`；客户明确要求试发时再收号码并确认预览。
 
 `query_batch_tasks` 选择 `GetBatchTaskDetail`（`subAccount/taskId`）或 `GetBatchTaskList`（`subAccount/taskName/signature/templateId/pageIndex/pageSize`）。列表未出现任务不能代替按 ID 查询。
 

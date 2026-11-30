@@ -15,7 +15,7 @@
     "ui/src/files.jsx": "729dab47c4db47ffa61c529180976e7f9e9c21c9533648c21aef009601c9f009",
     "ui/src/host.css": "e0bc67e54b910dc6d1e8ccb05f83902f559a431f8511113bc263681227a96f9c",
     "ui/src/main.jsx": "b80b338d46727ab999d45c291bcd25b93e21cc640c9e2adb2c0416e0ffc5082e",
-    "ui/src/overseas-template.jsx": "07b018a5ed8d5ee52ebfc6a194d3c549cdf6593f6966f6097660a1069337be64",
+    "ui/src/overseas-template.jsx": "3534d5fe0fe1ec7a0b1d6a43fe2179722e3ab0b639969a5ded94e5b9c193e679",
     "ui/src/qualification-controller.js": "72b4c6de8cd574b3ae10240002c1331954e6bc39fc6d8a54bd89c31c1e42f73f",
     "ui/src/qualification-wizard.jsx": "5fe7b68bc32f5ba46f9fae4dd3460ba99d668a91c43b3cb2a63b844788548191",
     "ui/src/qualification.jsx": "d21207a0617c202690a879a96a8f69f8fec1b9f3f6de32bca4e7acb52c50f2d2",
@@ -34,5 +34,5 @@
     "ui/src/traffic.jsx": "be623f2d93d86401349559aebe196c04524f65d391585e63e73ee1a1cce11348",
     "ui/vite.config.js": "8528c3ae9e50f93872b58562ba2cbb4b4b7c1d2d78e2d9e0b88073579eb69765"
   },
-  "htmlSha256": "a37493f149b00e51f9684f6be93bfb34f5ebc27d0f49a5ec501aba6dc2029455"
+  "htmlSha256": "08adda4bcf0b7ca80c45866c441e1e9432f5f6f0bea14a6f317dc6039d88c41e"
 }

@@ -250,7 +250,7 @@ export function OverseasTemplateForm({ client, prefill }) {
     const byId = receipt?.templateId;
     const found = await client.call('list_templates', {
       area: 'overseas', sub_accounts: [target.subAccount],
-      ...(byId ? { template_id: byId } : { name: target.name, channel_type: target.channelType, exact_name: true }),
+      ...(byId ? { template_id: byId, custom_only: true } : { name: target.name, channel_type: target.channelType, exact_name: true }),
     });
     if (!Array.isArray(found?.list) || !Number.isSafeInteger(found.matchedCount) ||
         found.matchedCount < found.list.length || found.list.some(row => byId

@@ -18,10 +18,13 @@ from .queries import MAX_PUBLIC_TEMPLATE_PAGE
 from .template_catalog import (
     TemplateCatalogError,
     catalog_rows,
-    catalog_search,
-    catalog_view,
+    custom_catalog_page,
+    custom_query_params,
     custom_template_for_send,
-    recommendation_result,
+    filter_catalog_rows,
+    public_catalog_page,
+    public_query_requests,
+    validate_overseas_query,
 )
 
 OVERSEAS_AREA = "overseas"
@@ -165,40 +168,56 @@ def _value(item: Mapping[str, Any], *names: str) -> Any:
 
 
 async def list_overseas_templates(
-    call, *, public: bool, sub_accounts: list[str] | None, signatures: list[str] | None,
+    call, *, sub_accounts: list[str] | None, signatures: list[str] | None,
     template_id: str | None, name: str | None, channel_type: str | None, page: int, page_size: int,
-    recommend: bool = False, variables: list[str] | None = None, exact_name: bool = False,
+    exact_name: bool = False, custom_only: bool = False,
 ) -> dict[str, Any]:
-    """查询指定的国际模板目录，或取得最高优先级来源的推荐候选。"""
-    action = "GetPublicTemplateList" if public else "GetSmsTemplateList"
+    """统一查询国际自建与公共模板目录，自建优先、公共兜底并保持单一返回结构。"""
+    action = "GetSmsTemplateList" if sub_accounts else "GetPublicTemplateList"
     request_id = None
-    custom_request_id = None
     try:
-        requests = catalog_search(
-            public=public, recommend=recommend, sub_accounts=sub_accounts, signatures=signatures,
-            template_id=template_id, name=name, channel_type=channel_type, variables=variables,
-            keywords=(), page=page, page_size=page_size, max_page=MAX_PUBLIC_TEMPLATE_PAGE,
+        sub_account = validate_overseas_query(
+            sub_accounts=sub_accounts, signatures=signatures, template_id=template_id,
+            name=name, page=page, max_page=MAX_PUBLIC_TEMPLATE_PAGE, exact_name=exact_name, custom_only=custom_only,
         )
-        for is_public, action, params in requests:
+        custom_pages = 0
+        if sub_account is not None:
+            action = "GetSmsTemplateList"
+            envelope = await call(
+                action,
+                custom_query_params(
+                    sub_account=sub_account, template_id=template_id,
+                    name=name, channel_type=channel_type,
+                ),
+            )
+            request_id = envelope.get("request_id")
+            custom_rows = filter_catalog_rows(
+                envelope.get("result"), source="custom", template_id=template_id,
+                channel_type=channel_type, keywords=(), exact_name=name if exact_name else None,
+            )
+            custom_pages, result = custom_catalog_page(
+                custom_rows, page=page, page_size=page_size, max_page=MAX_PUBLIC_TEMPLATE_PAGE,
+                template_id=template_id, custom_only=custom_only or exact_name,
+            )
+            if result is not None:
+                return {**envelope, "result": result}
+        action = "GetPublicTemplateList"
+        for params in public_query_requests(
+            template_id=template_id, name=name, page=page - custom_pages, page_size=page_size,
+            filtered=bool(channel_type), max_page=MAX_PUBLIC_TEMPLATE_PAGE - custom_pages,
+        ):
             envelope = await call(action, params)
             request_id = envelope.get("request_id")
-            if not is_public:
-                custom_request_id = request_id
-            catalog = envelope.get("result")
-            if exact_name:
-                # 后端名称查询为模糊匹配，必须先核对实际读回的全量候选，再限制本页展示数。
-                catalog = {"list": [row for row in catalog_rows(catalog) if row.get("name") == name]}
-            result = catalog_view(
-                catalog, public=is_public, template_id=template_id, channel_type=channel_type,
-                keywords=(), page=params.get("pageIndex", page), page_size=page_size, max_page=MAX_PUBLIC_TEMPLATE_PAGE,
-                recommend=recommend, variables=variables,
+            rows = filter_catalog_rows(
+                envelope.get("result"), source="public", template_id=template_id,
+                channel_type=channel_type, keywords=(),
             )
-            if result["list"]:
+            if rows:
                 break
-        if recommend:
-            result = recommendation_result(
-                result, public=is_public, fallback=is_public and not public, custom_request_id=custom_request_id,
-            )
+        result = public_catalog_page(
+            rows, page=page, page_size=page_size, last_page=custom_pages + params["pageIndex"],
+            max_page=MAX_PUBLIC_TEMPLATE_PAGE, template_id=template_id,
+        )
         return {**envelope, "result": result}
     except TemplateCatalogError as exc:
         raise SmsAPIError(failure(action, exc.code, str(exc), request_id)) from exc
@@ -216,7 +235,7 @@ async def _find_overseas_template(
         if record is None:
             action = "GetPublicTemplateList"
             public = await list_overseas_templates(
-                call, public=True, sub_accounts=None, signatures=None, template_id=template_id,
+                call, sub_accounts=None, signatures=None, template_id=template_id,
                 name=None, channel_type=None, page=1, page_size=100,
             )
             request_id = public.get("request_id")

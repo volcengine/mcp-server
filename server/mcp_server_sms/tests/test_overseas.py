@@ -146,66 +146,104 @@ def test_only_shared_list_templates_exposes_international_catalogs():
         assert action == "GetSmsTemplateList"
         assert params == {"Action": action, "Version": "2026-01-01", "area": "overseas", "subAccount": "intl-grp", "name": "otp"}
         return {"list": [{"templateId": "A", "status": 1, "isOrder": True},
-                         {"templateId": "B", "status": 3, "isOrder": False}]}
+                         {"templateId": "B", "status": 3, "isOrder": False, "content": "Code ${pin}"}]}
 
     with form_api(respond) as (call, calls):
         for action in ("GetSmsTemplateList", "GetPublicTemplateList", "ApplySmsTemplate"):
             assert call("query_sms_resources", {"request": {"action": action, "params": {}}})["isError"]
-        for params in ({}, {"sub_accounts": ["a","b"]}, {"sub_accounts": ["grp"], "page": 2},
-                       {"public": True, "sub_accounts": ["grp"]}, {"sub_accounts": ["grp"], "signatures": ["s"]}):
+        for params in ({"sub_accounts": ["a", "b"]}, {"sub_accounts": [""]}, {"sub_accounts": ["grp"], "signatures": ["s"]}):
             assert call("list_templates", {"area": "overseas", **params})["isError"]
         assert not calls
         got = call("list_templates", {"area": "overseas", "sub_accounts": ["intl-grp"],
                                       "name": "otp", "page_size": 1})
         assert not got.get("isError"), got
         result = got["structuredContent"]["result"]
-        assert result == {"list": [{"templateId": "A", "status": 1, "isOrder": True}],
-                          "matchedCount": 2, "totalKnown": False}
+        assert result == {
+            "list": [{
+                "templateId": "B", "status": 3, "isOrder": False, "content": "Code ${pin}",
+                "source": "custom", "variableNames": ["pin"],
+            }],
+            "matchedCount": 1, "pageIndex": 1, "mayHaveMore": True, "nextPageIndex": 2, "totalKnown": False,
+        }
 
 
-@pytest.mark.parametrize(
-    "variables,expected_source,expected_actions",
-    [
-        (None, "custom", ["GetSmsTemplateList"]),
-        (["pin"], "custom", ["GetSmsTemplateList"]),
-        (["code"], "public", ["GetSmsTemplateList", "GetPublicTemplateList"]),
-        ([], "public", ["GetSmsTemplateList", "GetPublicTemplateList"]),
-    ],
-)
-def test_overseas_recommendation_stops_on_matching_source(variables, expected_source, expected_actions):
+def test_custom_candidates_do_not_depend_on_public_catalog_availability():
     def respond(action, params):
-        if action == "GetSmsTemplateList":
-            assert params["subAccount"] == "grp" and params["channelType"] == "I18N_OTP"
-            rows = [
-                {"templateId": "pending", "isOrder": True, "status": 1, "content": "Use ${code}"},
-                {"templateId": "custom", "isOrder": False, "status": 3, "content": "Use ${pin}"},
-            ]
-        else:
-            assert action == "GetPublicTemplateList" and params["pageIndex"] == "1" and "subAccount" not in params
-            content = "Use ${code}" if variables else "Approved text"
-            rows = [{"templateId": "public", "content": content, "needWhitelist": True}]
-        return {"list": [{**r, "channelType": "I18N_OTP"} for r in rows]}
+        if action == "GetPublicTemplateList":
+            return httpx.Response(429, json={"ResponseMetadata": {"Error": {"Code": "TooManyRequests", "Message": "limit"}}})
+        assert action == "GetSmsTemplateList" and params["subAccount"] == "grp"
+        rows = [
+            {"templateId": "pending", "isOrder": True, "status": 1, "content": "Pending ${code}"},
+            {"templateId": "owned", "isOrder": False, "status": 3, "content": "Use ${pin}"},
+        ]
+        return {"list": [{"channelType": "I18N_OTP", **r} for r in rows]}
 
     with form_api(respond) as (call, calls):
-        payload = {"area": "overseas", "recommend": True, "sub_accounts": ["grp"], "channel_type": "I18N_OTP"}
-        if variables is not None:
-            payload["variables"] = variables
-        got = call("list_templates", payload)
+        args = {"area": "overseas", "channel_type": "I18N_OTP"}
+        got = call("list_templates", {**args, "sub_accounts": ["grp"]})
         assert not got.get("isError"), got
-        result = got["structuredContent"]["result"]
-        assert result["source"] == expected_source
-        assert result["template"]["templateId"] == expected_source
-        assert result["template"]["variableNames"] == (variables if variables is not None else ["pin"])
-        if expected_source == "public":
-            assert result["template"]["needWhitelist"] is True
-            assert result["template"]["currentAccountInWhitelist"] is True
-        else:
-            assert "currentAccountInWhitelist" not in result["template"]
-        assert "nextPageIndex" not in result and "mayHaveMore" not in result
-        assert [a for a, _ in calls] == expected_actions
+        items = got["structuredContent"]["result"]["list"]
+        assert [(r["templateId"], r["source"], r["variableNames"]) for r in items] == [
+            ("owned", "custom", ["pin"]), ("pending", "custom", ["code"]),
+        ]
+        assert [action for action, _ in calls] == ["GetSmsTemplateList"]
+        assert call("list_templates", args)["isError"]
+        assert [action for action, _ in calls] == ["GetSmsTemplateList", "GetPublicTemplateList"]
 
 
-def test_recommendation_can_reach_an_unshown_custom_candidate_and_actual_public_page():
+def test_application_review_keeps_a_missing_receipt_in_its_own_group():
+    records = []
+    def respond(action, params):
+        assert action == "GetSmsTemplateList" and params["subAccount"] == "grp"
+        assert params["templateId"] == "new-id" and "custom_only" not in params
+        return {"list": records}
+
+    with form_api(respond) as (call, calls):
+        args = {"area": "overseas", "template_id": "new-id", "custom_only": True}
+        assert call("list_templates", args)["isError"]
+        assert call("list_templates", {**args, "area": "cn", "sub_accounts": ["grp"]})["isError"]
+        assert not calls
+        args["sub_accounts"] = ["grp"]
+        empty = call("list_templates", args)["structuredContent"]["result"]
+        assert empty["list"] == [] and empty["nextPageIndex"] is None
+        records.append({"templateId": "new-id", "isOrder": True, "status": 1})
+        found = call("list_templates", args)["structuredContent"]["result"]
+        assert found["list"] == [{**records[0], "source": "custom"}]
+        assert [action for action, _ in calls] == ["GetSmsTemplateList", "GetSmsTemplateList"]
+
+
+def test_overseas_unified_catalog_id_lookup_short_circuits_custom_and_falls_back_to_public():
+    def respond(action, params):
+        if action == "GetSmsTemplateList":
+            if params.get("templateId") == "ST_1":
+                return {"list": [
+                    {"templateId": "ST_1", "isOrder": True, "status": 1, "content": "Code ${code}"},
+                    {"templateId": "ST_1", "isOrder": False, "status": 3, "content": "Code ${code}"},
+                ]}
+            return {"list": []}
+        assert action == "GetPublicTemplateList"
+        return {"list": [{"templateId": "SPT_1", "channelType": "I18N_OTP", "content": "Use ${auth}", "needWhitelist": True}]}
+
+    with form_api(respond) as (call, calls):
+        custom = call("list_templates", {"area": "overseas", "sub_accounts": ["grp"], "template_id": "ST_1"})
+        assert not custom.get("isError"), custom
+        res = custom["structuredContent"]["result"]
+        assert [r["isOrder"] for r in res["list"]] == [True, False]
+        assert res["matchedCount"] == 2 and res["mayHaveMore"] is False and res["nextPageIndex"] is None
+        assert [a for a, _ in calls] == ["GetSmsTemplateList"]
+
+        calls.clear()
+        public = call("list_templates", {"area": "overseas", "sub_accounts": ["grp"], "template_id": "SPT_1"})
+        assert not public.get("isError"), public
+        pub_res = public["structuredContent"]["result"]
+        assert pub_res["list"][0]["templateId"] == "SPT_1"
+        assert pub_res["list"][0]["source"] == "public"
+        assert pub_res["list"][0]["variableNames"] == ["auth"]
+        assert pub_res["mayHaveMore"] is False and pub_res["nextPageIndex"] is None
+        assert [a for a, _ in calls] == ["GetSmsTemplateList", "GetPublicTemplateList"]
+
+
+def test_unified_pagination_keeps_each_source_on_its_own_page():
     row = {"channelType": "I18N_OTP", "isOrder": False, "status": 3}
 
     def respond(action, params):
@@ -222,21 +260,33 @@ def test_recommendation_can_reach_an_unshown_custom_candidate_and_actual_public_
         return {"list": rows}
 
     with form_api(respond) as (call, calls):
-        recommend = {"area": "overseas", "recommend": True, "channel_type": "I18N_OTP"}
-        custom = {**recommend, "sub_accounts": ["grp"], "page_size": 100}
-        first = call("list_templates", custom)["structuredContent"]["result"]
-        assert first["matchedCount"] == 101 and not first["complete"]
-        second = call("list_templates", {**custom, "page": first["continuation"]["nextPageIndex"]})
-        assert [x["templateId"] for x in second["structuredContent"]["result"]["candidates"]] == ["login"]
-        assert [a for a, _ in calls] == ["GetSmsTemplateList"] * 2
-        public = {**recommend, "public": True, "page_size": 1}
-        visible = call("list_templates", public)["structuredContent"]["result"]
-        assert visible["pageIndex"] == 9
-        later = call("list_templates", {**public, "page": visible["pageIndex"] + 1})["structuredContent"]["result"]
-        assert later["template"]["templateId"] == "pub-10"
+        base = {"area": "overseas", "channel_type": "I18N_OTP"}
+        # 101 条自建（page_size=100）：第 1 页仅返回前 100 条自建，不触发公共请求
+        first = call("list_templates", {**base, "sub_accounts": ["grp"], "page_size": 100})["structuredContent"]["result"]
+        assert len(first["list"]) == 100 and first["mayHaveMore"] is True and first["nextPageIndex"] == 2
+        assert [a for a, _ in calls] == ["GetSmsTemplateList"]
+        # 第 2 页仅返回第 101 条自建模板。
+        second = call("list_templates", {**base, "sub_accounts": ["grp"], "page_size": 100, "page": first["nextPageIndex"]})["structuredContent"]["result"]
+        assert [x["templateId"] for x in second["list"]] == ["login"]
+        assert (second["pageIndex"], second["nextPageIndex"], second["nextSource"]) == (2, 3, "public")
+        assert [a for a, _ in calls] == ["GetSmsTemplateList", "GetSmsTemplateList"]
+        third = call("list_templates", {**base, "sub_accounts": ["grp"], "page_size": 100,
+                                        "page": second["nextPageIndex"]})["structuredContent"]["result"]
+        assert [x["templateId"] for x in third["list"]] == ["pub-9"]
+        assert (third["pageIndex"], third["nextPageIndex"]) == (11, 12)
+        replay = call("list_templates", {**base, "sub_accounts": ["grp"], "page_size": 100,
+                                         "page": third["pageIndex"]})["structuredContent"]["result"]
+        assert replay == third
+        calls.clear()
+        visible = call("list_templates", {**base, "page_size": 1})["structuredContent"]["result"]
+        assert visible["list"][0]["templateId"] == "pub-9" and visible["pageIndex"] == 9 and visible["nextPageIndex"] == 10
+        replay = call("list_templates", {**base, "page_size": 1, "page": visible["pageIndex"]})
+        assert replay["structuredContent"]["result"] == visible
+        later = call("list_templates", {**base, "page_size": 1, "page": visible["nextPageIndex"]})["structuredContent"]["result"]
+        assert later["list"][0]["templateId"] == "pub-10" and later["pageIndex"] == 10
 
 
-def test_domestic_list_keeps_its_original_request_and_rejects_recommendation():
+def test_domestic_list_keeps_its_original_request_and_rejects_overseas_only_options():
     def respond(action, params):
         assert action == "ListSmsTemplateForAgent"
         assert params == {
@@ -247,7 +297,8 @@ def test_domestic_list_keeps_its_original_request_and_rejects_recommendation():
     args = {"template_id": "domestic", "signatures": ["签名"], "sub_accounts": ["grp"], "page": 2, "page_size": 5}
     with form_api(respond) as (call, calls):
         for scope in ({}, {"area": "cn"}):
-            assert call("list_templates", {**scope, "recommend": True})["isError"]
+            assert call("list_templates", {**scope, "channel_type": "I18N_OTP"})["isError"]
+            assert call("list_templates", {**scope, "name": "Login"})["isError"]
             got = call("list_templates", {**scope, **args})
             assert got["structuredContent"]["result"] == {"List": [{"TemplateId": "domestic"}], "Total": 9}
         assert [a for a, _ in calls] == ["ListSmsTemplateForAgent"] * 2
@@ -301,7 +352,7 @@ def test_reconcile_uses_exact_name_before_limiting_the_returned_catalog():
         assert ordinary["list"][0]["name"] == "Login 0"
         exact = call("list_templates", {**args, "exact_name": True, "page_size": 1})["structuredContent"]["result"]
         assert [row["id"] for row in exact["list"]] == [55] and exact["matchedCount"] == 2
-        for invalid in ({"area": "cn"}, {"name": None}, {"public": True}, {"recommend": True}):
+        for invalid in ({"area": "cn"}, {"name": None}, {"sub_accounts": None}):
             assert call("list_templates", {**args, **invalid, "exact_name": True})["isError"]
         assert [act for act, _ in calls] == ["GetSmsTemplateList", "GetSmsTemplateList"]
 
@@ -555,15 +606,15 @@ def test_public_template_filter_scans_next_page_when_first_page_has_zero_matches
         return {"list": [], "total": 0}
 
     with form_api(respond) as (call, calls):
-        res = call("list_templates", {"area": "overseas", "public": True, "channel_type": "I18N_OTP",
+        res = call("list_templates", {"area": "overseas", "channel_type": "I18N_OTP",
                                       "page": 1, "page_size": 1})
         assert not res.get("isError")
         result = res["structuredContent"]["result"]
         assert [item["templateId"] for item in result["list"]] == ["PUB_otp_2"]
+        assert result["list"][0]["source"] == "public"
         assert result["pageIndex"] == 2
-        assert result["pageMatchedCount"] == 1
-        assert result["pageVisibleCount"] == 1
-        assert result["totalIsPageCountOnly"] is True
+        assert result["matchedCount"] == 1
+        assert result["totalKnown"] is False
         assert result["mayHaveMore"] is True
         assert result["nextPageIndex"] == 3
         assert len(calls) == 2
@@ -579,7 +630,7 @@ def test_public_template_hidden_pages_and_scan_limit_preserve_next_unread_page()
         return {"list": [{"templateId": str(page), "channelType": kind}], "total": 1}
 
     def query(call, **params):
-        envelope = call("list_templates", {"area": "overseas", "public": True, "page_size": 1, **params})
+        envelope = call("list_templates", {"area": "overseas", "page_size": 1, **params})
         assert not envelope.get("isError")
         return envelope["structuredContent"]["result"]
 
@@ -589,9 +640,9 @@ def test_public_template_hidden_pages_and_scan_limit_preserve_next_unread_page()
         calls.clear()
         first = query(call, page=1, channel_type="I18N_OTP")
         assert [int(params["pageIndex"]) for _, params in calls] == list(range(1, 21))
-        assert (first["pageIndex"], first["nextPageIndex"], first["mayHaveMore"]) == (20, 21, True)
+        assert (first["pageIndex"], first["nextPageIndex"], first["mayHaveMore"]) == (1, 21, True)
         second = query(call, page=first["nextPageIndex"], channel_type="I18N_OTP")
-        assert second["list"] == [{"templateId": "21", "channelType": "I18N_OTP"}]
+        assert second["list"] == [{"templateId": "21", "channelType": "I18N_OTP", "source": "public"}]
         calls.clear()
         last = query(call, page=2147483647, channel_type="I18N_OTP")
         assert len(calls) == 1
