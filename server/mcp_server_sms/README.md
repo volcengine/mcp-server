@@ -70,6 +70,13 @@ For `all`, one initial read returns the product list and signed agreement choice
 
 The MCP retains agreement-first, activation-second, readback-last ordering. Multi-product agreement signing uses the existing account-level `ConfirmProtocolDocument(product="sms")` entry point; single-product signing retains its existing product parameter. Each product's order and readback status is checked independently. Partial success is not full success, and errors/order details/request IDs remain available in the UI. Single and multi-product submissions share per-product reservations within one server instance; accepted or unknown writes are not automatically retried. Onboarding never sends messages or applies for templates. Cross-instance protection, API permissions and first-account activation ordering require deployment integration verification.
 
+
+## International template creation
+
+`open_overseas_template_form` opens a single-page editor with a live SMS preview. A verified prefilled message group is read-only; absent or invalid groups remain selectable. The editor follows the console's international modal (name, international marketing/OTP type, optional purpose and content), without domestic signature or short-link controls. Clicking Confirm authorizes the displayed application; existing prechecks and signed confirmation verification run in the background before `ApplySmsTemplate(area=overseas)`, without another review page or consent checkbox. Disabled groups and the reserved `volc_sms_url_token` variable are rejected; whitespace is preserved.
+
+Live segment counts are local fixed-content estimates, not actual billing. Existing 50-character and 100-byte name limits remain. Acceptance is not approval; unknown writes remain locked and can only be reconciled with read-only queries.
+
 ## File transfer and privacy
 
 Batch query results include task summaries only; storage keys, download URLs and internal extra fields are excluded.

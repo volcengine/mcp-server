@@ -54,6 +54,15 @@ const scenarios = {
     { id: 'closed', label: '服务欠费关闭', serviceStatus: 'arrears_closed' },
     { id: 'available', label: '已开通', serviceStatus: 'available' },
   ],
+  overseas_template: [
+    { id: 'ready', label: '国际验证码创建', prefill: { subAccount: 'demo-group', name: '登录验证码', channelType: 'I18N_OTP',
+      desc: '用户登录验证', content: 'Your verification code is ${code}.' } },
+    { id: 'marketing', label: '国际营销创建', prefill: { subAccount: 'demo-group', name: '活动提醒', channelType: 'I18N_MKT', content: 'View our offers at https://example.com/offer' } },
+    { id: 'missing_group', label: '未指定消息组', prefill: { name: '登录验证码', channelType: 'I18N_OTP', content: 'Your code is ${code}.' } },
+    { id: 'whitespace', label: '首尾空白提示', prefill: { subAccount: 'demo-group', name: '登录验证码', channelType: 'I18N_OTP', content: ' Your code is ${code}.\n' } },
+    { id: 'disabled', label: '消息组已禁用', groupDisabled: true, prefill: { subAccount: 'demo-group', name: '登录验证码', channelType: 'I18N_OTP', content: 'Your code is ${code}.' } },
+    { id: 'unknown', label: '申请结果待核实', overseasUnknown: true, prefill: { subAccount: 'demo-group', name: '登录验证码', channelType: 'I18N_OTP', content: 'Your code is ${code}.' } },
+  ],
   template: [
     { id: 'ready', label: '通知模板核对', prefill: { ...templatePrefill, channelType: 'CN_NTC', subAccounts: ['demo-group'] } },
     { id: 'fixed', label: '固定链接已录入', prefill: { name: '链接通知', content: '详情请查看 https://example.com/Notice?Source=SMS',
@@ -120,7 +129,7 @@ function tool({ name, arguments: args }) {
   if (name === 'query_sms_resources') {
     const { action } = args.request;
     if (action === 'GetApplySignatureBind') return response([{ id: 101, materialName: '演示企业资质', businessCertificateName: '演示科技有限公司', purpose: 1 }]);
-    if (action === 'GetSubAccountListForAgent') return response({ list: [group], total: 1 });
+    if (action === 'GetSubAccountListForAgent') return response({ list: [{ ...group, status: scenario.groupDisabled ? 2 : 1 }], total: 1 });
     if (action === 'ListSignaturesForAgent' && scenario.signatureReview) return response({
       List: ['CN_OTP', 'CN_NTC', 'CN_MKT'].map(ChannelType => ({
         Signature: scenario.prefill.content, ChannelType, Industry: 'universal', Status: 3, StatusDescription: '通过',
@@ -151,6 +160,15 @@ function tool({ name, arguments: args }) {
       code: 'preview_upload_unavailable', message: '本地样式预览不执行上传，请使用上传回归或联调环境。', outcome_unknown: false,
     } } };
   }
+  if (name === 'preview_overseas_template') return response({ area: 'overseas', request: args.request,
+    variables: [...new Set([...args.request.content.matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(match => match[1]))],
+    signatureRequired: false, confirmation: { expires_at: 9999999999, signature: 'b'.repeat(64) } }, true);
+  if (name === 'submit_overseas_template') {
+    if (scenario.overseasUnknown) return templateFailure('1999', '模拟国际模板申请结果待核实，请查询记录。', true);
+    return response({ templateId: 'demo-intl-template', applyId: 'demo-intl-application', status: 1 });
+  }
+  if (name === 'list_templates' && args.area === 'overseas') return response({ list: scenario.overseasUnknown ? []
+    : [{ templateId: 'demo-intl-template', id: 'demo-intl-application', name: scenario.prefill?.name, channelType: scenario.prefill?.channelType, status: 1, isOrder: true }], matchedCount: scenario.overseasUnknown ? 0 : 1 });
   if (name === 'preview_template') {
     const request = args.request;
     if (request.channelType === 'CN_NTC' && request.templateParams.length && scenario.templateSmb) {

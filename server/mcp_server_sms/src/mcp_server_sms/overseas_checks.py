@@ -99,6 +99,8 @@ def validate_overseas_template(request: OverseasTemplateApplication) -> list[str
             if len(request.name.encode("utf-8")) > 100:
                 _reject("invalid_template_length", "模板名称不能超过 100 个字节", "ApplySmsTemplate")
             variables = extract_overseas_variables(request.content, action="ApplySmsTemplate")
+            if "volc_sms_url_token" in variables:
+                _reject("reserved_template_variable", '不能使用变量名"volc_sms_url_token"，请修改变量名', "ApplySmsTemplate")
             if (
                 request.short_url_config
                 and request.short_url_config.is_enabled == "1"
@@ -130,6 +132,13 @@ async def prepare_overseas_template_application(
             group = await call("GetSubAccountDetail", {"subAccount": request.sub_account})
             if not isinstance(group.get("result"), Mapping):
                 _reject("invalid_response", "消息组详情返回不完整，请确认消息组是否有效", "GetSubAccountDetail")
+            detail = group["result"]
+            if detail.get("subAccountId") != request.sub_account:
+                _reject("invalid_response", "消息组详情与当前申请不一致", "GetSubAccountDetail")
+            if detail.get("status") == 2:
+                _reject("sub_account_disabled", "消息组已禁用，无法新增模版", "GetSubAccountDetail")
+            if "status" in detail and (type(detail["status"]) is not int or detail["status"] != 1):
+                _reject("invalid_response", "消息组状态无法确认，请核实后再提交", "GetSubAccountDetail")
             body = request.payload()
             view: dict[str, Any] = {
                 "area": OVERSEAS_AREA,

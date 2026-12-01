@@ -1,63 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Radio } from '@arco-design/web-react';
-import { Choice, Confirm, Feedback, Field, LockedFields, Receipt, ServiceLink, Summary, useOperation } from './common.jsx';
+import { Alert, Button, Result } from '@arco-design/web-react';
+import { Feedback, useOperation } from './common.jsx';
 import { OperationError, page, withPrefilledOptions } from './client.js';
 import { messageGroupSchema, overseasTemplatePreviewSchema } from './contracts.js';
 import { templateVariables } from './template-variables.js';
-import config from '../../src/mcp_server_sms/form_config.json';
+import { OverseasTemplateFields, overseasChannels } from './overseas-template-fields.jsx';
+import './styles/overseas-template.css';
 
-const overseasChannels = [
-  ['I18N_OTP', '国际验证码短信（I18N_OTP）'],
-  ['I18N_MKT', '国际营销短信（I18N_MKT）'],
-];
-const templateStatusLabels = {
-  0: '审核中',
-  1: '审核中',
-  2: '审核未通过',
-  3: '审核通过',
-  4: '已关闭',
-  5: '免审',
-};
-const defaultShortUrlConfig = { isEnabled: '0', isNeedClickDetails: '0' };
+const templateStatusLabels = { 0: '审核中', 1: '审核中', 2: '审核未通过', 3: '审核通过', 4: '已关闭', 5: '免审' };
 
 export function overseasTemplatePayload(values) {
   if (!values.subAccount) throw new OperationError('请选择消息组。', { field: 'subAccount' });
   if (!values.name) throw new OperationError('请填写模版名称。', { field: 'name' });
   if (values.name.length > 50) throw new OperationError('模版名称最多 50 字符。', { field: 'name' });
+  // 保留已有 MCP 接口的字节约束，不未经确认放宽后端限制。
   if (new TextEncoder().encode(values.name).length > 100) {
     throw new OperationError('模版名称不能超过 100 个字节。', { field: 'name' });
   }
   if ((values.desc?.length ?? 0) > 300) throw new OperationError('模版用途最多 300 字符。', { field: 'desc' });
-  if (!overseasChannels.some(([kind]) => kind === values.channelType)) {
+  if (!overseasChannels.some(({ value }) => value === values.channelType)) {
     throw new OperationError('请选择国际模版类型。', { field: 'channelType' });
   }
   if (!values.content) throw new OperationError('请填写模版内容。', { field: 'content' });
   try {
-    templateVariables(values.content);
+    if (templateVariables(values.content).includes('volc_sms_url_token')) {
+      throw new OperationError('不能使用变量名"volc_sms_url_token"，请修改变量名。');
+    }
   } catch (cause) {
     if (cause instanceof OperationError) cause.field = 'content';
     throw cause;
   }
-  const config = values.shortUrlConfig;
-  if (config) {
-    for (const key of ['isEnabled', 'isNeedClickDetails']) {
-      if (config[key] !== undefined && !['0', '1'].includes(config[key])) {
-        throw new OperationError('短链开关必须为字符串 0 或 1。', { field: 'shortUrlConfig' });
-      }
-    }
-    if (config.isEnabled === '1' && values.channelType !== 'I18N_MKT') {
-      throw new OperationError('仅国际营销短信（I18N_MKT）支持启用短链配置。', { field: 'shortUrlConfig' });
-    }
-  }
-  return {
-    subAccount: values.subAccount,
-    name: values.name,
-    channelType: values.channelType,
-    content: values.content,
-    area: 'overseas',
-    ...(values.desc !== undefined && values.desc !== '' ? { desc: values.desc } : {}),
-    ...(config && values.channelType === 'I18N_MKT' ? { shortUrlConfig: { ...config } } : {}),
-  };
+  return { subAccount: values.subAccount, name: values.name, channelType: values.channelType,
+    content: values.content, area: 'overseas', ...(values.desc ? { desc: values.desc } : {}) };
 }
 
 function sameValue(left, right) {
@@ -96,305 +70,157 @@ function nonEmptyId(value) {
 }
 
 export function OverseasTemplateForm({ client, prefill }) {
-  const [values, setValues] = useState(() => ({
-    subAccount: prefill?.subAccount,
-    name: prefill?.name ?? '',
-    channelType: prefill?.channelType,
-    desc: prefill?.desc ?? '',
-    content: prefill?.content ?? '',
-    shortUrlConfig: prefill?.channelType === 'I18N_MKT'
-      ? { ...defaultShortUrlConfig, ...prefill?.shortUrlConfig }
-      : undefined,
-  }));
+  const [values, setValues] = useState(() => ({ subAccount: prefill?.subAccount, name: prefill?.name ?? '',
+    channelType: prefill?.channelType, desc: prefill?.desc ?? '', content: prefill?.content ?? '' }));
   const [groups, setGroups] = useState({ rows: [], total: 0, page: 0, failed: false });
-  const [snapshot, setSnapshot] = useState(null);
   const [receipt, setReceipt] = useState(null);
+  const [attempt, setAttempt] = useState(null);
   const [status, setStatus] = useState(null);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [cancelled, setCancelled] = useState(false);
   const form = useRef(null);
-  const loaded = useRef(false);
-  const initialGroup = useRef(prefill?.subAccount ?? null);
+  const initialGroup = useRef(prefill?.subAccount);
+  const live = useRef(true);
+  const ended = useRef(false);
   const operation = useOperation();
   const lookup = useOperation();
-
-  const clearFieldError = key => setFieldErrors(current => {
-    if (!current[key]) return current;
-    const next = { ...current };
-    delete next[key];
-    return next;
-  });
+  const currentGroup = initialGroup.current === values.subAccount && initialGroup.current && groups.rows.find(row => row.subAccountId === initialGroup.current && row.status !== 2);
 
   const update = (key, value) => {
-    clearFieldError(key);
+    setFieldErrors(current => ({ ...current, [key]: undefined }));
     setValues(current => ({ ...current, [key]: value }));
   };
-
   const loadGroups = async (next = 1) => {
     try {
-      const result = page(
-        await client.query('GetSubAccountListForAgent', { pageIndex: next, pageSize: 100 }),
-        messageGroupSchema,
-      );
-      let rows = [...result.rows];
-      if (next === 1 && initialGroup.current) {
+      const result = page(await client.query('GetSubAccountListForAgent', { pageIndex: next, pageSize: 100 }), messageGroupSchema);
+      let rows = result.rows;
+      if (next === 1 && initialGroup.current && !rows.some(row => row.subAccountId === initialGroup.current)) {
         const target = initialGroup.current;
-        if (!rows.some(row => row.subAccountId === target)) {
-          const match = page(
-            await client.query('GetSubAccountListForAgent', { subAccount: target, pageIndex: 1, pageSize: 100 }),
-            messageGroupSchema,
-          ).rows.find(row => row.subAccountId === target);
-          if (match) rows = withPrefilledOptions(rows, [match], 'subAccountId');
-        }
-        initialGroup.current = null;
+        const match = page(await client.query('GetSubAccountListForAgent', { subAccount: target, pageIndex: 1, pageSize: 100 }),
+          messageGroupSchema).rows.find(row => row.subAccountId === target);
+        if (match) rows = withPrefilledOptions(rows, [match], 'subAccountId');
+        else setFieldErrors(current => ({ ...current, subAccount: '预填消息组当前不可用，请重新选择。' }));
       }
-      setGroups(current => ({
-        rows: next === 1 ? rows : withPrefilledOptions(current.rows, rows, 'subAccountId'),
-        total: result.total,
-        page: next,
-        failed: false,
-      }));
+      if (live.current && !ended.current) setGroups(current => ({ rows: next === 1 ? rows
+        : withPrefilledOptions(current.rows, rows, 'subAccountId'), total: result.total, page: next, failed: false }));
     } catch (cause) {
-      if (next === 1) setGroups(current => ({ ...current, failed: true }));
+      if (live.current && next === 1) setGroups(current => ({ ...current, failed: true }));
       throw cause;
     }
   };
-
   useEffect(() => {
-    if (loaded.current) return;
-    loaded.current = true;
+    live.current = true;
     operation.run(() => loadGroups(1));
+    return () => { live.current = false; };
   }, [client]);
 
-  const changeChannel = value => {
-    clearFieldError('channelType');
-    clearFieldError('shortUrlConfig');
-    setValues(current => ({
-      ...current,
-      channelType: value,
-      shortUrlConfig: value === 'I18N_MKT'
-        ? current.shortUrlConfig ?? { ...defaultShortUrlConfig }
-        : undefined,
-    }));
-  };
-
-  const focusFirstError = errors => {
+  const showFieldError = cause => {
+    setFieldErrors({ [cause.field]: cause.message });
     requestAnimationFrame(() => {
-      const first = form.current?.querySelector(`[data-validation-field="${Object.keys(errors)[0]}"]`);
+      const first = form.current?.querySelector(`[data-validation-field="${cause.field}"]`);
       first?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
       first?.querySelector('input, textarea, [tabindex]')?.focus();
     });
   };
-
-  const reviewTemplate = () => {
-    if (operation.busy || operation.uncertain) return;
-    setSnapshot(null);
+  const submit = () => {
+    if (operation.busy || operation.uncertain || ended.current || receipt) return;
     operation.clearError();
     let request;
     try {
       request = overseasTemplatePayload(values);
-    } catch (cause) {
-      if (cause instanceof OperationError && cause.field) {
-        const errors = { [cause.field]: cause.message };
-        setFieldErrors(errors);
-        focusFirstError(errors);
-        return;
+      const group = groups.rows.find(row => row.subAccountId === request.subAccount);
+      if (!group || group.status === 2) {
+        throw new OperationError(group?.status === 2 ? '消息组已禁用，无法新增模版。' : '消息组当前不可用，请重新选择。', { field: 'subAccount' });
       }
-      throw cause;
-    }
-    setFieldErrors({});
-    return operation.run(async () => {
-      const result = await client.call('preview_overseas_template', { request });
-      setSnapshot(checkedOverseasTemplatePreview(result, request));
-    });
-  };
-
-  const submit = () => operation.run(async () => {
-    let result;
-    try {
-      result = await client.call(
-        'submit_overseas_template',
-        { request: snapshot.request, confirmation: snapshot.confirmation },
-        { write: true, requireReceipt: true },
-      );
     } catch (cause) {
-      if (cause instanceof OperationError && !cause.unknown) setSnapshot(null);
+      if (cause instanceof OperationError && cause.field) { showFieldError(cause); return; }
       throw cause;
     }
-    const templateId = nonEmptyId(result?.templateId);
-    const applyId = nonEmptyId(result?.applyId ?? result?.id);
-    if (!templateId && !applyId && result?.status == null && result?.reviewStatus == null) {
-      throw new OperationError('国际模板申请结果不完整，请查询国际模板列表核实。', {
-        unknown: true,
-        code: 'invalid_response',
-      });
-    }
-    setReceipt({
-      ...result,
-      templateId,
-      applyId,
-      subAccount: snapshot.request.subAccount,
-      name: snapshot.request.name,
-    });
-    setSnapshot(null);
-    await client.report({
-      form: 'overseas_template',
-      state: 'submitted',
-      ...(templateId ? { templateId } : {}),
-      ...(applyId ? { applyId } : {}),
-      status: result?.status ?? result?.reviewStatus,
-    });
-  }, { mutation: true });
-
+    setFieldErrors({}); setStatus(null);
+    return operation.run(async () => {
+      let writeStarted = false;
+      try {
+        // 点击确定即授权所展示申请；必要确认票据在后台生成，不增加用户操作步骤。
+        const checked = checkedOverseasTemplatePreview(await client.call('preview_overseas_template', { request }), request);
+        if (!live.current || ended.current) return;
+        writeStarted = true; setAttempt(request);
+        const result = await client.call('submit_overseas_template', {
+          request: checked.request, confirmation: checked.confirmation,
+        }, { write: true, requireReceipt: true });
+        const templateId = nonEmptyId(result?.templateId);
+        const applyId = nonEmptyId(result?.applyId ?? result?.id);
+        if (!templateId && !applyId && result?.status == null && result?.reviewStatus == null) {
+          throw new OperationError('国际模板申请结果不完整，请查询国际模板列表核实。', { unknown: true, code: 'invalid_response' });
+        }
+        if (!live.current) return;
+        setReceipt({ ...result, templateId, applyId, ...request });
+        setAttempt(null);
+        await client.report({ form: 'overseas_template', state: 'submitted',
+          ...(templateId ? { templateId } : {}), ...(applyId ? { applyId } : {}), status: result?.status ?? result?.reviewStatus });
+      } catch (cause) {
+        const uncertain = writeStarted && (!(cause instanceof OperationError) || cause.unknown);
+        if (live.current && !uncertain) setAttempt(null);
+        if (cause instanceof OperationError && cause.unknown === uncertain) throw cause;
+        throw new OperationError(cause instanceof Error ? cause.message : '操作未完成，请核对当前结果。', {
+          code: cause?.code, requestId: cause?.requestId, httpStatus: cause?.httpStatus,
+          backendResponse: cause?.backendResponse, unknown: uncertain,
+        });
+      }
+    }, { mutation: true });
+  };
+  const cancel = () => operation.run(async () => {
+    if (operation.uncertain || ended.current) return;
+    ended.current = true; setCancelled(true);
+    await client.report({ form: 'overseas_template', state: 'abandoned' });
+  });
   const refreshStatus = () => lookup.run(async () => {
-    const target = receipt ?? snapshot.request;
+    const target = receipt ?? attempt;
+    if (!target) return;
     const byId = receipt?.templateId;
-    const found = await client.call('list_templates', {
-      area: 'overseas', sub_accounts: [target.subAccount],
-      ...(byId ? { template_id: byId, custom_only: true } : { name: target.name, channel_type: target.channelType, exact_name: true }),
-    });
-    if (!Array.isArray(found?.list) || !Number.isSafeInteger(found.matchedCount) ||
-        found.matchedCount < found.list.length || found.list.some(row => byId
-          ? row?.templateId !== byId : row?.name !== target.name || row?.channelType !== target.channelType)) {
+    const found = await client.call('list_templates', { area: 'overseas', sub_accounts: [target.subAccount],
+      ...(byId ? { template_id: byId, custom_only: true } : { name: target.name, channel_type: target.channelType, exact_name: true }) });
+    if (!Array.isArray(found?.list) || !Number.isSafeInteger(found.matchedCount) || found.matchedCount < found.list.length
+      || found.list.some(row => byId ? row?.templateId !== byId : row?.name !== target.name || row?.channelType !== target.channelType)) {
       throw new OperationError('模板查询结果与本次查询不一致。');
     }
-    setStatus({ rows: found.list, matchedCount: found.matchedCount });
+    if (live.current) setStatus({ rows: found.list, matchedCount: found.matchedCount });
   });
-
-  const shortUrl = values.shortUrlConfig ?? {};
-  let liveVariables = [];
-  try {
-    liveVariables = [...new Set(templateVariables(values.content))];
-  } catch {
-    liveVariables = [];
-  }
-
-  const review = snapshot?.request;
-  return <LockedFields locked={operation.busy || operation.uncertain}><main className="batch-page template-page overseas-template-page">
-    <header className="batch-header"><div className="batch-header-inner">
-      <div className="batch-brand">火山引擎 · 国际/港澳台短信</div>
-      <h1>申请国际/港澳台短信模板</h1>
-      <p>无需国内签名或运营商报备；填写消息组、模板类型与正文后，可核对申请并提交审核。</p>
-    </div></header>
-    <div className="batch-body"><Feedback operation={operation} /><Feedback operation={lookup} />
-      <section className="batch-sheet batch-section">
-        {receipt ? <Receipt title="国际模板申请已受理" id={receipt.templateId ?? receipt.applyId}>
-          {receipt.templateId && receipt.applyId && receipt.applyId !== receipt.templateId && <p>申请单号：{receipt.applyId}</p>}
-          {!receipt.templateId && receipt.applyId && <p>申请单号：{receipt.applyId}</p>}
-          <p>{receipt.name} 已提交；受理不等于审核通过。</p>
-          {receipt.templateId && <Button loading={lookup.busy} onClick={refreshStatus}>刷新审核状态</Button>}
-          {status && (status.rows.length > 0
-            ? <p>本次匹配 {status.matchedCount} 条，展示 {status.rows.length} 条。{status.rows.map(row => formatOverseasTemplateStatus(row, receipt.applyId)).join('，')}</p>
-            : <p>暂未查到该模板的审核记录，请稍后刷新。</p>)}
-        </Receipt> : snapshot ? <Confirm
-          title="核对国际/港澳台模板申请"
-          submitLabel="确认提交国际模板"
-          busy={operation.busy}
-          disabled={operation.uncertain}
-          onBack={() => setSnapshot(null)}
-          onSubmit={submit}
-        >
-          <Summary items={[
-            ['消息组', review.subAccount],
-            ['模版名称', review.name],
-            ['模版类型', overseasChannels.find(([kind]) => kind === review.channelType)?.[1] ?? review.channelType],
-            ['模版内容', review.content],
-            ['变量列表', snapshot.variables.length ? snapshot.variables.join('、') : '无变量'],
-            ['国内签名要求', '无需签名'],
-            ...(review.desc ? [['模版用途', review.desc]] : []),
-            ...(review.shortUrlConfig ? [['平台短链', review.shortUrlConfig.isEnabled === '1' ? '启用' : '未启用']] : []),
-            ...(review.shortUrlConfig?.isEnabled === '1'
-              ? [['个性化点击情况统计', review.shortUrlConfig.isNeedClickDetails === '1' ? '开启' : '关闭']] : []),
-          ]} />
-          {operation.uncertain && <Alert type="warning" title="申请结果待核实" content={<>
-            <p>请核对消息组 {review.subAccount} 中名称为「{review.name}」的申请。</p>
-            <Button htmlType="button" loading={lookup.busy} onClick={refreshStatus}>查询同名记录</Button>
-            {status && (status.rows.length ? <>
-              <p>本次查询匹配 {status.matchedCount} 条同名记录，展示 {status.rows.length} 条。</p>
-              <ul>{status.rows.map((row, index) => <li key={index}>
-                {[row.templateId, row.isOrder === true && row.id, formatOverseasTemplateStatus(row)].filter(Boolean).join(' · ')}
-              </li>)}</ul>
-            </> : <p>暂未查到同名记录，申请结果仍待核实。</p>)}
-          </>} />}
-        </Confirm> : <div className="template-form" ref={form}>
-          <div className="template-form-grid">
-            <Choice
-              validationName="subAccount"
-              error={fieldErrors.subAccount}
-              label="消息组"
-              value={values.subAccount}
-              options={groups.rows.map(row => [
-                row.subAccountId,
-                row.subAccountName ? `${row.subAccountName} (${row.subAccountId})` : row.subAccountId,
-              ])}
-              onChange={value => update('subAccount', value)}
-            />
-            <Field
-              validationName="name"
-              error={fieldErrors.name}
-              label="模版名称"
-              value={values.name}
-              onChange={value => update('name', value)}
-              maxLength={50}
-              required
-            />
-            <Choice
-              validationName="channelType"
-              error={fieldErrors.channelType}
-              label="模版类型"
-              value={values.channelType}
-              options={overseasChannels}
-              onChange={changeChannel}
-            />
-            <Field
-              validationName="desc"
-              error={fieldErrors.desc}
-              label="模版用途"
-              value={values.desc}
-              onChange={value => update('desc', value)}
-              maxLength={300}
-            />
-          </div>
-          {groups.page === 0 && groups.failed && !operation.busy && <Button type="text"
-            onClick={() => operation.run(() => loadGroups(1))}>重新加载消息组</Button>}
-          {groups.rows.length < groups.total && <Button type="text" disabled={operation.busy}
-            onClick={() => operation.run(() => loadGroups(groups.page + 1))}>加载更多消息组</Button>}
-          {values.channelType === 'I18N_MKT' && <div className="template-form-grid template-short-url"
-            data-validation-field="shortUrlConfig">
-            <Field label="使用平台生成短链"><Radio.Group aria-label="使用平台生成短链"
-              value={shortUrl.isEnabled ?? '0'}
-              onChange={value => update('shortUrlConfig', {
-                ...shortUrl,
-                isEnabled: value,
-                ...(value === '0' ? { isNeedClickDetails: '0' } : {}),
-              })}>
-              <Radio value="1">是</Radio><Radio value="0">否</Radio>
-            </Radio.Group></Field>
-            {shortUrl.isEnabled === '1' && <Field label="个性化点击情况统计"><Radio.Group aria-label="个性化点击情况统计"
-              value={shortUrl.isNeedClickDetails ?? '0'}
-              onChange={value => update('shortUrlConfig', { ...shortUrl, isNeedClickDetails: value })}>
-              <Radio value="1">是</Radio><Radio value="0">否</Radio>
-            </Radio.Group></Field>}
-            {fieldErrors.shortUrlConfig && <div className="traffic-field-error span-2" role="alert">{fieldErrors.shortUrlConfig}</div>}
-          </div>}
-          <Field
-            wrapperClassName="template-content-field"
-            validationName="content"
-            error={fieldErrors.content}
-            label="模版内容"
-            value={values.content}
-            onChange={value => update('content', value)}
-            multiline
-            required
-          />
-          <Alert type="info" content={<>
-            短信长度含签名。纯英文单条最多 160 个字符，长短信每条 153 个。非纯英文分别为 70 和 67 个。
-            <ServiceLink client={client} operation={operation} title="官网计费说明" url={config.smsIntlOnboarding.pricingUrl} />
-            {liveVariables.length > 0 && <div>已识别变量：{liveVariables.join('、')}</div>}
-          </>} />
-          <Button type="primary" loading={operation.busy} disabled={operation.busy || operation.uncertain}
-            onClick={reviewTemplate}>核对国际模板申请</Button>
-        </div>}
-      </section>
-    </div>
-  </main></LockedFields>;
+  const feedback = <><Feedback operation={operation} /><Feedback operation={lookup} /></>;
+  if (cancelled) return <main className="intl-template-page"><Result status="info" title="已取消创建" subTitle="本次未提交国际模板申请。" />{feedback}</main>;
+  if (receipt) return <main className="intl-template-page"><section className="service-result">
+    <Result status="success" title="国际模板申请已提交" subTitle={`${receipt.name} 已提交；受理不等于审核通过。`} />
+    {feedback}
+    <p>当前消息组：{receipt.subAccount}</p>
+    {receipt.templateId && <p>模板ID：{receipt.templateId}</p>}
+    {receipt.templateId && <Button htmlType="button" loading={lookup.busy} disabled={lookup.busy} onClick={refreshStatus}>刷新审核状态</Button>}
+    {status && <p>{status.rows.length ? `本次匹配 ${status.matchedCount} 条，展示 ${status.rows.length} 条。${status.rows.map(row => formatOverseasTemplateStatus(row, receipt.applyId)).join('，')}`
+      : '暂未查到该模板的审核记录，请稍后刷新。'}</p>}
+  </section></main>;
+  return <main className="intl-template-page" ref={form}>
+    <header className="intl-template-header"><h1>创建国际/港澳台短信模板</h1><p>填写模版信息，点击确定提交申请。</p></header>
+    {feedback}
+    {operation.uncertain && attempt && <Alert type="warning" title="申请结果待核实" content={<>
+      <p>请核对消息组 {attempt.subAccount} 中名称为「{attempt.name}」的申请；不要重复提交。</p>
+      <Button htmlType="button" loading={lookup.busy} disabled={lookup.busy} onClick={refreshStatus}>查询同名记录</Button>
+      {status && (status.rows.length ? <><p>本次查询匹配 {status.matchedCount} 条同名记录，展示 {status.rows.length} 条。</p>
+        <ul>{status.rows.map((row, index) => <li key={index}>{[row.templateId, formatOverseasTemplateStatus(row)].filter(Boolean).join(' · ')}</li>)}</ul></>
+        : <p>暂未查到同名记录，申请结果仍待核实。</p>)}
+    </>} />}
+    <section className="intl-template-panel" onKeyDown={event => {
+      if (event.key === 'Enter' && !event.nativeEvent?.isComposing && event.target instanceof HTMLInputElement && event.target.getAttribute('role') !== 'combobox' && event.target.type !== 'checkbox') {
+        event.preventDefault(); submit();
+      }
+    }}>
+      <OverseasTemplateFields values={values} groups={groups} currentGroup={currentGroup}
+        locked={operation.busy || operation.uncertain} errors={fieldErrors} update={update} />
+      <footer className="intl-template-actions">
+        <div>{groups.failed && <Button htmlType="button" type="text" disabled={operation.busy || operation.uncertain}
+          onClick={() => operation.run(() => loadGroups(1))}>重新加载消息组</Button>}
+          {!currentGroup && groups.rows.length < groups.total && <Button htmlType="button" type="text" disabled={operation.busy || operation.uncertain}
+            onClick={() => operation.run(() => loadGroups(groups.page + 1))}>加载更多消息组</Button>}</div>
+        <div><Button htmlType="button" disabled={operation.busy || operation.uncertain} onClick={cancel}>取消</Button>
+          <Button htmlType="button" type="primary" loading={operation.busy} disabled={operation.busy || operation.uncertain} onClick={submit}>确定</Button></div>
+      </footer>
+    </section>
+  </main>;
 }
