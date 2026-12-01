@@ -48,8 +48,9 @@ from .models import (
     OverseasTemplateApplication,
     PreviewConfirmation,
     QualificationApplication,
+    SelectedSmsProducts,
     SignatureApplication,
-    SmsProduct,
+    SmsOnboardingProduct,
     SmsSendRequest,
     TemplateApplication,
     Text,
@@ -132,7 +133,7 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
             "有写入或费用的操作由客户端取得用户授权后调用；工具注解不能代替授权。"
             "接口受理成功不等于短信送达；结果未知的写请求不要自动重试。"
             "服务未开通（RE:0001）时使用开通页面核对协议与商品状态。"
-            "用 open_sms_service_onboarding 按对应商品交由客户阅读协议、计费说明并确认办理。"
+            "用 open_sms_service_onboarding 按对应商品交由客户阅读协议、计费说明并确认办理；客户希望选择商品或同时开通国内与国际短信时传 product=all，页面只支持这两个商品，不默认全选。"
             "query_sms_resources 提供共用消息组及国内按行业的签名、群发目录、运营商报备和引流查询。"
             "创建群发使用稳定 idempotencyKey；页面一次确认后先创建任务，再启动同一 taskId。"
             "特殊通知正文按模板 TaskFields 提供。"
@@ -292,27 +293,29 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         return await invoke(ctx, request.action, request.params.payload())
 
     @mcp.tool(annotations=READ, structured_output=True, meta=FORM_META)
-    async def open_sms_service_onboarding(product: SmsProduct = "sms") -> FormToolResult:
-        """打开国内（sms）或国际/港澳台（sms_intl）短信开通与协议更新表单，客户在表单内阅读并确认。"""
+    async def open_sms_service_onboarding(product: SmsOnboardingProduct = "sms") -> FormToolResult:
+        """打开短信开通表单：sms 国内、sms_intl 国际/港澳台、all 双商品选择；开表不办理，客户阅读协议后确认。"""
         prefill = ServiceFormPrefill(product=product) if product != "sms" else None
         return open_form("service", prefill)
 
     @mcp.tool(annotations=READ, structured_output=False, meta=APP_ONLY_META)
     async def get_sms_service_onboarding(
-        ctx: Context, product: SmsProduct = "sms"
+        ctx: Context, product: SmsOnboardingProduct = "sms",
+        products: SelectedSmsProducts | None = None,
     ) -> CallToolResult:
-        """读取本账号的国内或国际/港澳台短信状态、待确认协议和计费说明。"""
+        """读取短信状态与协议；all 不传 products 时列出双商品，传选择后生成确认票据。"""
         credentials = credentials_for(ctx)
         view = await onboarding.read(
             lambda action, params: invoke_as(credentials, action, params),
             credentials,
-            product=product,
+            product=product, products=products,
         )
         return private_result({"success": True, "action": "get_sms_service_onboarding", "result": view})
 
     @mcp.tool(annotations=WRITE, structured_output=False, meta=APP_ONLY_META)
     async def submit_sms_service_onboarding(
-        ctx: Context, confirmation: ServiceConfirmation, product: SmsProduct = "sms"
+        ctx: Context, confirmation: ServiceConfirmation, product: SmsOnboardingProduct = "sms",
+        products: SelectedSmsProducts | None = None,
     ) -> CallToolResult:
         """提交客户在当前账号上明确确认的协议更新或开通申请，提交后回查状态。"""
         credentials = credentials_for(ctx)
@@ -320,7 +323,7 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
             lambda action, params: invoke_as(credentials, action, params),
             credentials,
             confirmation,
-            product=product,
+            product=product, products=products,
         )
         return private_result({
             "success": True, "action": "submit_sms_service_onboarding",

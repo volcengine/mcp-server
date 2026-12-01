@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ServiceForm } from './service.jsx';
 import { SmsApp } from './app.jsx';
 import { OperationError } from './client.js';
+import config from '../../src/mcp_server_sms/form_config.json';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const activation = {
@@ -47,7 +48,8 @@ it.each([
   await consentAndSubmit(user, label);
   await screen.findByText(success);
   expect(screen.getByText(description)).toBeTruthy();
-  expect(api.call).toHaveBeenCalledWith('submit_sms_service_onboarding', { confirmation: 'current-confirmation' }, { write: true });
+  expect(screen.queryByRole('button', { name: '刷新服务状态' })).toBeNull();
+  expect(api.call).toHaveBeenCalledWith('submit_sms_service_onboarding', { confirmation: 'current-confirmation' }, { write: true, requireReceipt: true });
   expect(api.report).toHaveBeenCalledWith({ form: 'service', state: 'available', requestId: 'submitted-request' });
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
@@ -63,7 +65,7 @@ it('刷新撤销同意，协议变化后只提交新的确认凭据', async () =
   expect(screen.getByRole('button', { name: '同意并重新签署' }).disabled).toBe(true);
   expect(screen.queryByText('短信服务协议', { exact: true })).toBeNull();
   await consentAndSubmit(user, '同意并重新签署');
-  expect(api.call.mock.calls[2]).toEqual(['submit_sms_service_onboarding', { confirmation: 'updated-confirmation' }, { write: true }]);
+  expect(api.call.mock.calls[2]).toEqual(['submit_sms_service_onboarding', { confirmation: 'updated-confirmation' }, { write: true, requireReceipt: true }]);
 });
 
 it.each([
@@ -148,7 +150,7 @@ it('协议凭据失效后必须刷新并重新勾选', async () => {
   await user.click(screen.getByRole('button', { name: '刷新服务状态' }));
   expect(screen.getByRole('button', { name: '同意协议并开通' }).disabled).toBe(true);
   await consentAndSubmit(user);
-  expect(api.call.mock.calls[3]).toEqual(['submit_sms_service_onboarding', { confirmation: 'fresh-confirmation' }, { write: true }]);
+  expect(api.call.mock.calls[3]).toEqual(['submit_sms_service_onboarding', { confirmation: 'fresh-confirmation' }, { write: true, requireReceipt: true }]);
 });
 
 it('部分协议失败展示编号，刷新前不能重签', async () => {
@@ -183,7 +185,12 @@ it.each([
 ])('不可办理状态即使含确认凭据也不展示提交：%s', async status => {
   const api = client({ ...activation, status });
   render(<ServiceForm client={api} />);
-  await screen.findByRole('button', { name: '刷新服务状态' });
+  if (status === 'available') {
+    await screen.findByText('国内短信服务已开通');
+    expect(screen.queryByRole('button', { name: '刷新服务状态' })).toBeNull();
+  } else {
+    await screen.findByRole('button', { name: '刷新服务状态' });
+  }
   expect(screen.queryByRole('checkbox')).toBeNull();
   expect(screen.queryByRole('button', { name: '同意协议并开通' })).toBeNull();
   expect(api.call.mock.calls).toEqual([['get_sms_service_onboarding']]);
@@ -203,7 +210,7 @@ it('初次查询失败可以刷新，卸载后的迟到查询不报告结果', a
   expect(api.report).not.toHaveBeenCalled();
 });
 
-it('协议、计费和控制台链接使用宿主能力，无能力时回显完整地址', async () => {
+it('协议和控制台链接可点击，开通页不添加计费说明入口', async () => {
   const user = userEvent.setup();
   const api = client(activation);
   api.canOpenLinks.mockReturnValue(true);
@@ -211,17 +218,18 @@ it('协议、计费和控制台链接使用宿主能力，无能力时回显完�
   const page = render(<ServiceForm client={api} />);
   for (const [title, url] of [
     ['短信服务协议', activation.protocols[0].url], ['隐私协议', activation.protocols[1].url],
-    ['查看国内短信计费说明', activation.pricingUrl], ['打开短信控制台', activation.consoleUrl],
+    ['打开短信控制台', activation.consoleUrl],
   ]) {
-    await user.click(await screen.findByRole('button', { name: title }));
+    await user.click(await screen.findByRole('link', { name: title }));
     expect(api.openLink).toHaveBeenLastCalledWith(url);
   }
   expect(api.call).toHaveBeenCalledTimes(1);
   page.unmount();
   render(<ServiceForm client={client(activation)} />);
   await screen.findByText(activation.protocols[0].url);
-  expect(screen.getByText(activation.pricingUrl)).toBeTruthy();
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByText(activation.pricingUrl)).toBeNull();
+  expect(screen.getByRole('link', { name: '短信服务协议' }).href).toBe(activation.protocols[0].url);
+  expect(screen.getByRole('link', { name: '短信服务协议' }).target).toBe('_blank');
 });
 
 it('宿主阻断原生 submit 时按钮仍可完成开通', async () => {
@@ -234,7 +242,7 @@ it('宿主阻断原生 submit 时按钮仍可完成开通', async () => {
     fireEvent.click(screen.getByRole('button', { name: '同意协议并开通' }));
     await screen.findByText('国内短信服务已开通');
     expect(submitEvent).not.toHaveBeenCalled();
-    expect(api.call.mock.calls[1]).toEqual(['submit_sms_service_onboarding', { confirmation: 'current-confirmation' }, { write: true }]);
+    expect(api.call.mock.calls[1]).toEqual(['submit_sms_service_onboarding', { confirmation: 'current-confirmation' }, { write: true, requireReceipt: true }]);
   } finally { document.removeEventListener('submit', submitEvent); }
 });
 
@@ -245,21 +253,21 @@ it('国际/港澳台短信开通携带 product=sms_intl 并展示国际协议与
     product: 'sms_intl',
     protocols: [
       { id: 68938, title: '产品和服务协议', url: 'https://www.volcengine.com/docs/6256/68938' },
-      { id: 136520, title: '短信服务等级协议（国际/港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' },
+      { id: 136520, title: '短信服务等级协议（国际及港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' },
     ],
   };
   const api = client(intlActivation, { ...intlActivation, status: 'available', confirmation: undefined, requestId: 'intl-req' });
   render(<ServiceForm client={api} prefill={{ product: 'sms_intl' }} />);
   await screen.findByRole('heading', { name: '开通国际/港澳台短信服务' });
-  expect(screen.getByText('短信服务等级协议（国际/港澳台短信）')).toBeTruthy();
-  expect(screen.getByText('查看国际/港澳台短信计费说明')).toBeTruthy();
+  expect(screen.getByText('短信服务等级协议（国际及港澳台短信）')).toBeTruthy();
+  expect(screen.queryByText('查看国际/港澳台短信计费说明')).toBeNull();
   expect(api.call.mock.calls).toEqual([['get_sms_service_onboarding', { product: 'sms_intl' }]]);
   await consentAndSubmit(user, '同意协议并开通');
   await screen.findByText('国际/港澳台短信服务已开通');
   expect(api.call).toHaveBeenCalledWith(
     'submit_sms_service_onboarding',
     { confirmation: 'current-confirmation', product: 'sms_intl' },
-    { write: true },
+    { write: true, requireReceipt: true },
   );
   expect(api.report).toHaveBeenCalledWith({
     form: 'service', product: 'sms_intl', state: 'available', requestId: 'intl-req',
@@ -271,7 +279,7 @@ it('SmsApp 从已取消的国内开通切换到国际开通时重置状态并重
   const intlActivation = {
     ...activation,
     product: 'sms_intl',
-    protocols: [{ id: 136520, title: '短信服务等级协议（国际/港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' }],
+    protocols: [{ id: 136520, title: '短信服务等级协议（国际及港澳台短信）', url: 'https://www.volcengine.com/docs/6361/136520' }],
   };
   const api = client(activation, intlActivation);
   const { rerender } = render(<SmsApp
@@ -295,4 +303,37 @@ it('SmsApp 从已取消的国内开通切换到国际开通时重置状态并重
     ['get_sms_service_onboarding'],
     ['get_sms_service_onboarding', { product: 'sms_intl' }],
   ]);
+});
+
+
+it.each(['sms', 'sms_intl'])('单商品 %s 只在商品介绍下方展示控制台协议，不添加计费入口', async product => {
+  const catalog = product === 'sms' ? config.smsOnboarding : config.smsIntlOnboarding;
+  const api = client({ ...activation, product, protocols: catalog.protocols, pricingUrl: catalog.pricingUrl });
+  const { container } = render(<ServiceForm client={api} prefill={{ product }} />);
+  await screen.findByRole('list');
+  expect(container.querySelector('.service-product a')).toBeNull();
+  expect(container.querySelectorAll('.service-content .service-protocols a')).toHaveLength(4);
+  expect(screen.queryByRole('link', { name: /计费/ })).toBeNull();
+  expect(screen.queryByText('短信计费结算规则')).toBeNull();
+  expect(container.querySelector('.service-panel').lastElementChild.className).toBe('service-content');
+});
+
+
+it.each(['sms', 'sms_intl'])('单商品 %s 首次查询已开通不再展示刷新按钮', async product => {
+  const api = client({ ...activation, product, status: 'available' });
+  render(<ServiceForm client={api} prefill={{ product }} />);
+  await screen.findByText(product === 'sms' ? '国内短信服务已开通' : '国际/港澳台短信服务已开通');
+  expect(screen.queryByRole('button', { name: '刷新服务状态' })).toBeNull();
+  expect(screen.getByRole('link', { name: '打开短信控制台' })).toBeTruthy();
+  expect(api.call).toHaveBeenCalledTimes(1);
+});
+
+it('国际开通确认成功不保留刷新按钮或追加查询', async () => {
+  const user = userEvent.setup();
+  const api = client({ ...activation, product: 'sms_intl' }, { ...activation, product: 'sms_intl', status: 'available' });
+  render(<ServiceForm client={api} prefill={{ product: 'sms_intl' }} />);
+  await consentAndSubmit(user);
+  await screen.findByText('国际/港澳台短信服务已开通');
+  expect(screen.queryByRole('button', { name: '刷新服务状态' })).toBeNull();
+  expect(api.call).toHaveBeenCalledTimes(2);
 });

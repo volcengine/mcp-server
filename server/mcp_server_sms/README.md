@@ -61,6 +61,15 @@ Seven forms share `ui://sms/forms.html`. Layout and Arco styles are maintained i
 - One confirmation in the new batch form authorizes creation and sending: the page creates the task, then starts that same task. The internal create/start tools remain independent; creation alone is not sending. Accepted starts do not require another confirmation, even if the following status query fails or returns stale data. Existing task management reads current identity/state/content before user confirmation. Unknown writes stay locked rather than being repeated.
 - UI submit/send/cancel is the user's confirmation for that displayed action; the model does not add another chat confirmation after the click. A receipt is not audit approval, carrier readiness, or delivery proof.
 
+
+## SMS service onboarding
+
+`open_sms_service_onboarding` accepts `product="sms"` (default), `"sms_intl"`, or `"all"`. The all-products page supports **only domestic and international/Hong Kong, Macao and Taiwan SMS**; it does not preselect either product. International onboarding does not require domestic activation.
+
+For `all`, one initial read returns the product list and signed agreement choices for the three possible product combinations. Selecting products immediately displays deduplicated agreements, without another review button or tool call. The user reads, agrees, and submits the selected combination with its `confirmation`. Changing selection clears consent; submission still validates the current account and agreements. Agreement-only renewals do not create activation orders. Available, closed, disallowed and unresolved products cannot be directly activated.
+
+The MCP retains agreement-first, activation-second, readback-last ordering. Multi-product agreement signing uses the existing account-level `ConfirmProtocolDocument(product="sms")` entry point; single-product signing retains its existing product parameter. Each product's order and readback status is checked independently. Partial success is not full success, and errors/order details/request IDs remain available in the UI. Single and multi-product submissions share per-product reservations within one server instance; accepted or unknown writes are not automatically retried. Onboarding never sends messages or applies for templates. Cross-instance protection, API permissions and first-account activation ordering require deployment integration verification.
+
 ## File transfer and privacy
 
 Batch query results include task summaries only; storage keys, download URLs and internal extra fields are excluded.

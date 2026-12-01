@@ -4,11 +4,10 @@ import { IconMessage } from '@arco-design/web-react/icon';
 import { Feedback, ServiceLink, useOperation } from './common.jsx';
 import { OperationError } from './client.js';
 
-const productProfiles = {
+export const productProfiles = {
   sms: {
     name: '国内短信',
     description: '支持向中国大陆号码发送验证码短信、通知短信、推广/营销短信。',
-    pricingLabel: '查看国内短信计费说明',
     presentations: {
       activation: {
         title: '开通国内短信服务', subtitle: '阅读并同意相关协议后开通服务。',
@@ -32,8 +31,7 @@ const productProfiles = {
   },
   sms_intl: {
     name: '国际/港澳台短信',
-    description: '支持向海外及港澳台地区号码发送国际验证码短信（I18N_OTP）和国际营销短信（I18N_MKT）。',
-    pricingLabel: '查看国际/港澳台短信计费说明',
+    description: '支持向国际及中国港澳台地区发送短信验证码、短信通知、短信推广消息，服务范围覆盖230+国家/地区。',
     presentations: {
       activation: {
         title: '开通国际/港澳台短信服务', subtitle: '阅读并同意相关协议后开通国际/港澳台短信服务。',
@@ -57,7 +55,7 @@ const productProfiles = {
   },
 };
 
-const statusLabels = {
+export const statusLabels = {
   activation_required: '等待开通',
   reopening_required: '等待重新开通',
   protocol_confirmation_required: '有待更新的协议',
@@ -75,8 +73,8 @@ const statusLabels = {
   protocol_state_unknown: '存在未识别的协议，请到控制台核对',
   service_state_unknown: '当前服务状态待核对，请到控制台查看',
 };
-const submittableStates = new Set(['activation_required', 'reopening_required', 'protocol_confirmation_required']);
-const pendingStates = new Set(['activation_pending', 'protocol_confirmation_pending', 'submission_in_progress', 'submission_outcome_unknown']);
+export const submittableStates = new Set(['activation_required', 'reopening_required', 'protocol_confirmation_required']);
+export const pendingStates = new Set(['activation_pending', 'protocol_confirmation_pending', 'submission_in_progress', 'submission_outcome_unknown']);
 
 function resultDisplay(status, presentation, needsRefresh, uncertain) {
   if (status === 'available') return { status: 'success', title: presentation.successTitle, description: presentation.successDescription };
@@ -92,6 +90,10 @@ function resultDisplay(status, presentation, needsRefresh, uncertain) {
     status: 'warning', title: '当前无法办理',
     description: statusLabels[status] ?? statusLabels.service_state_unknown,
   };
+}
+
+export function uncertainServiceWrite(cause) {
+  return !(cause instanceof OperationError) || cause.unknown || cause.source === 'transport' || cause.code === 'invalid_response';
 }
 
 export function ServiceForm({ client, prefill }) {
@@ -143,12 +145,12 @@ export function ServiceForm({ client, prefill }) {
       const args = product === 'sms_intl'
         ? { confirmation: view.confirmation, product }
         : { confirmation: view.confirmation };
-      result = await client.call('submit_sms_service_onboarding', args, { write: true });
+      result = await client.call('submit_sms_service_onboarding', args, { write: true, requireReceipt: true });
     } catch (cause) {
       if (live.current) {
         setAgreed(false);
         setNeedsRefresh(true);
-        if (!(cause instanceof OperationError) || cause.unknown) pending.current = 'submission_outcome_unknown';
+        if (uncertainServiceWrite(cause)) pending.current = 'submission_outcome_unknown';
       }
       throw cause;
     }
@@ -177,10 +179,9 @@ export function ServiceForm({ client, prefill }) {
     {view?.requestId && <p>请求编号：{view.requestId}</p>}
     {view?.errorCode != null && <p>错误码：{view.errorCode}</p>}
     {view?.failedDocuments?.length > 0 && <p>签署失败的协议编号 {view.failedDocuments.join('、')}。请刷新后核对。</p>}
-    {view?.pricingUrl && <div><ServiceLink client={client} operation={operation} title={profile.pricingLabel} url={view.pricingUrl} /></div>}
     <div className="service-support-actions">
       {view?.consoleUrl && <ServiceLink client={client} operation={operation} title="打开短信控制台" url={view.consoleUrl} />}
-      <Button htmlType="button" loading={operation.busy} disabled={operation.busy} onClick={refresh}>刷新服务状态</Button>
+      {view?.status !== 'available' && <Button htmlType="button" loading={operation.busy} disabled={operation.busy} onClick={refresh}>刷新服务状态</Button>}
     </div>
   </footer>;
 

@@ -66,7 +66,7 @@ it('国际模板表单不含签名控件，完整走通预填、核对预览、�
   await waitFor(() => expect(api.query).toHaveBeenCalledWith('GetSubAccountListForAgent', { pageIndex: 1, pageSize: 100 }));
   await waitFor(() => expect(screen.getByRole('button', { name: '核对国际模板申请' }).disabled).toBe(false));
   expect(screen.queryByLabelText('关联签名')).toBeNull();
-  await user.click(screen.getByRole('button', { name: '官网计费说明' }));
+  await user.click(screen.getByRole('link', { name: '官网计费说明' }));
   expect(api.openLink).toHaveBeenCalledWith(expect.stringContaining('/international-and-hong-kong-macao-and-taiwan-sms'));
   expect(api.call).not.toHaveBeenCalled();
 

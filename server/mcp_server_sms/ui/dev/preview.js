@@ -2,6 +2,7 @@ import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/
 import html from '../../src/mcp_server_sms/static/forms.html?raw';
 import config from '../../src/mcp_server_sms/form_config.json';
 import sampleProof from './sample-proof.png?inline';
+import { openPreviewLink } from './preview-links.js';
 
 // 仅用于本地可视验证。没有真实 API 客户端、账号凭据或线上请求。
 const previewParams = new URLSearchParams(window.location.search);
@@ -43,6 +44,10 @@ const scenarios = {
     ] } },
   ],
   service: [
+    { id: 'all', label: '国内与国际商品选择', prefill: { product: 'all' } },
+    { id: 'all_partial', label: '双商品部分开通', prefill: { product: 'all' }, servicePartial: true },
+    { id: 'intl', label: '国际/港澳台开通', prefill: { product: 'sms_intl' } },
+    { id: 'intl_renewal', label: '国际协议更新', prefill: { product: 'sms_intl' }, serviceStatus: 'protocol_confirmation_required' },
     { id: 'renewal', label: '协议更新', serviceStatus: 'protocol_confirmation_required' },
     { id: 'pending', label: '开通待生效', serviceStatus: 'activation_pending' },
     { id: 'unknown', label: '提交结果待核实', serviceStatus: 'submission_outcome_unknown' },
@@ -86,7 +91,7 @@ let bridge, frame;
 let scenario = {};
 let taskReads = 0;
 let taskStatus = 2;
-let serviceAvailable = false;
+let serviceAvailable = new Set();
 let called = 0;
 function displayMode(mode) {
   const expanded = mode === 'fullscreen';
@@ -195,16 +200,43 @@ function tool({ name, arguments: args }) {
   if (name === 'cancel_batch_task') { taskStatus = 7; return response(null); }
   if (name === 'preview_traffic_resource') return response({ count: args.request.params.data.length });
   if (name === 'submit_traffic_resources') return response('');
-  if (name === 'submit_sms_service_onboarding') serviceAvailable = true;
   if (name === 'get_sms_service_onboarding' || name === 'submit_sms_service_onboarding') {
-    const status = serviceAvailable ? 'available' : (scenario.serviceStatus ?? 'activation_required');
-    const canSubmit = ['activation_required', 'reopening_required', 'protocol_confirmation_required'].includes(status);
-    return response({
-      status, businessName: '演示科技有限公司',
-      protocols: canSubmit ? (status === 'protocol_confirmation_required' ? config.smsOnboarding.protocols.slice(0, 2) : config.smsOnboarding.protocols) : [],
-      pricingUrl: config.smsOnboarding.pricingUrl, consoleUrl: config.smsOnboarding.consoleUrl,
-      ...(canSubmit ? { confirmation: 'demo-confirmation' } : {}),
-    }, true);
+    const product = args.product ?? 'sms';
+    const selected = product === 'all' ? args.products ?? [] : [product];
+    if (name === 'submit_sms_service_onboarding') {
+      selected.forEach(p => { if (!(scenario.servicePartial && p === 'sms_intl')) serviceAvailable.add(p); });
+    }
+    const items = ['sms', 'sms_intl'].map(p => {
+      const catalog = p === 'sms_intl' ? config.smsIntlOnboarding : config.smsOnboarding;
+      const status = serviceAvailable.has(p) ? 'available'
+        : scenario.servicePartial && serviceAvailable.size && p === 'sms_intl' ? 'submission_outcome_unknown'
+          : scenario.serviceStatus ?? 'activation_required';
+      const canSubmit = ['activation_required', 'reopening_required', 'protocol_confirmation_required'].includes(status);
+      return { product: p, status, businessName: '演示科技有限公司',
+        protocols: canSubmit ? (status === 'protocol_confirmation_required' ? catalog.protocols.slice(0, 2) : catalog.protocols) : [],
+        pricingUrl: catalog.pricingUrl, consoleUrl: catalog.consoleUrl };
+    });
+    if (product === 'all') {
+      const rows = items.filter(row => selected.includes(row.product));
+      const canSubmit = rows.length && rows.every(row => ['activation_required', 'reopening_required', 'protocol_confirmation_required'].includes(row.status));
+      const protocols = [...new Map(rows.flatMap(row => row.protocols).map(item => [item.id, item])).values()];
+      const status = !selected.length ? 'selection_required' : rows.every(row => row.status === 'available') ? 'available'
+        : rows.some(row => row.status === 'submission_outcome_unknown') ? 'submission_outcome_unknown'
+          : canSubmit ? 'confirmation_required' : 'selection_unavailable';
+      const eligible = items.filter(row => ['activation_required', 'reopening_required', 'protocol_confirmation_required'].includes(row.status));
+      const combinations = eligible.map(row => [row]);
+      if (eligible.length === 2) combinations.push(eligible);
+      const selectionOptions = combinations.map(rows => ({ products: rows.map(row => row.product),
+        protocols: [...new Map(rows.flatMap(row => row.protocols).map(item => [item.id, item])).values()],
+        confirmation: 'demo-confirmation' }));
+      return response({ product, products: selected, items, protocols: canSubmit ? protocols : [],
+        ...(!selected.length ? { selectionOptions } : {}),
+        status, businessName: '演示科技有限公司', consoleUrl: config.smsOnboarding.consoleUrl,
+        ...(canSubmit ? { confirmation: 'demo-confirmation' } : {}),
+        ...(name === 'submit_sms_service_onboarding' ? { requestId: 'demo-service-request' } : {}) }, true);
+    }
+    const row = items.find(item => item.product === product);
+    return response({ ...row, ...(row.protocols.length ? { confirmation: 'demo-confirmation' } : {}) }, true);
   }
   if (name === 'send_verification_code') return response({ messageId: 'demo-message' });
   if (name === 'verify_code') return response({ status: 0 });
@@ -219,13 +251,13 @@ async function open() {
   formSelect.disabled = true; scenarioSelect.disabled = true;
   document.getElementById('status').textContent = '正在建立标准 AppBridge 连接…';
   if (bridge) { await bridge.teardownResource({}).catch(() => {}); await bridge.close(); }
-  frame?.remove(); displayMode('inline'); called = 0; taskReads = 0; taskStatus = 2; serviceAvailable = false;
+  frame?.remove(); displayMode('inline'); called = 0; taskReads = 0; taskStatus = 2; serviceAvailable = new Set();
   scenario = (scenarios[form] ?? []).find(item => item.id === scenarioSelect.value) ?? {};
   frame = document.createElement('iframe');
   frame.title = '短信表单'; frame.style.width = previewWidth; frame.style.height = '540px';
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
   document.getElementById('mount').appendChild(frame);
-  bridge = new AppBridge(null, { name: 'SMS local preview', version: '1' }, { serverTools: {}, downloadFile: {} }, {
+  bridge = new AppBridge(null, { name: 'SMS local preview', version: '1' }, { serverTools: {}, downloadFile: {}, openLinks: {} }, {
     hostContext: { theme: document.getElementById('dark').checked ? 'dark' : 'light', displayMode: 'inline', availableDisplayModes: ['inline', 'fullscreen'] },
   });
   bridge.oncalltool = async params => tool(params);
@@ -244,6 +276,7 @@ async function open() {
     return { mode: actual };
   };
   bridge.ondownloadfile = async () => ({});
+  bridge.onopenlink = async ({ url }) => openPreviewLink(url);
   bridge.onsandboxready = () => bridge.sendSandboxResourceReady({ html });
   bridge.oninitialized = async () => {
     document.getElementById('status').textContent = 'AppBridge 已连接';

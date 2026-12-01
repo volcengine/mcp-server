@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 from .auth import Credentials
 from .client import failure
 from .configuration import FORM_CONFIG
-from .models import SmsProduct
+from .models import SmsOnboardingProduct, SmsProduct
 from .observability import observe_call
 from .protocol import SmsAPIError
 from .responses import ApiResult
@@ -102,7 +102,6 @@ async def _read_service_onboarding_with_confirmations(
         raise SmsAPIError(failure(
             _ACTION, "unsupported_product", "不支持的短信商品类型，仅支持 sms 或 sms_intl",
         ))
-    catalog_config = _CATALOGS[product]
     label = _PRODUCT_LABELS[product]
     result = await call(_ACTION, {})
     try:
@@ -113,6 +112,16 @@ async def _read_service_onboarding_with_confirmations(
             _ACTION, "service_state_unknown", f"账号或{label}商品状态不完整，请到短信控制台核对",
             result["request_id"],
         )) from None
+    view, confirmations = _service_view(account, sms, credentials, result)
+    return view, confirmations
+
+
+def _service_view(
+    account: AccountState, sms: ProductState, credentials: Credentials, response: dict,
+):
+    """从同一账号快照生成单商品视图，供单商品和全商品页面共用。"""
+    product = sms.product
+    catalog_config = _CATALOGS[product]
     catalog = catalog_config["protocols"]
     pending = [item for item in catalog if item["id"] in account.documents]
     known = {item["id"] for item in catalog} | set(catalog_config["otherProductProtocolIds"])
@@ -136,7 +145,7 @@ async def _read_service_onboarding_with_confirmations(
                 else (current,)
             )
             view["confirmation"] = current
-        observation.record(result)
+        observation.record(response)
         return view, valid_confirmations
 
 
@@ -172,7 +181,7 @@ async def _submit_service_onboarding(
             try:
                 submitted = await call(_ACTIVATE, {"product": [product]})
             except SmsAPIError as exc:
-                if exc.result["error"].get("outcome_unknown"):
+                if _uncertain_write(exc):
                     raise
                 observation.record(exc.result)
                 return {
@@ -199,6 +208,24 @@ async def _submit_service_onboarding(
         }
 
 
+def _uncertain_write(exc: SmsAPIError) -> bool:
+    error = exc.result["error"]
+    return bool(error.get("outcome_unknown") or error.get("source") == "transport"
+                or error.get("code") == "invalid_response")
+
+
+def _validate_selection(product, products):
+    if product not in (*_CATALOGS, "all") or (
+        products is not None and (
+            product != "all" or not products or len(products) > 2
+            or len(set(products)) != len(products) or any(p not in _CATALOGS for p in products)
+        )
+    ):
+        raise SmsAPIError(failure(
+            _ACTION, "invalid_product_selection", "全商品页面仅可选择国内和国际/港澳台短信，且不能重复选择",
+        ))
+
+
 @dataclass(frozen=True)
 class _SubmissionReservation:
     status: str
@@ -214,10 +241,35 @@ class ServiceOnboarding:
     def _scope(credentials: Credentials, product: SmsProduct = "sms") -> bytes:
         return hashlib.sha256(f"{credentials.access_key}\0{product}".encode()).digest()
 
-    async def read(self, call, credentials: Credentials, product: SmsProduct = "sms") -> dict:
+    def _reserve(self, credentials: Credentials, products: list[str]):
+        scopes = [self._scope(credentials, product) for product in products]
+        if any(scope in self._unresolved for scope in scopes):
+            raise SmsAPIError(failure(
+                _CONFIRM, "service_submission_pending", "上次提交待核对，请刷新状态，勿重复提交",
+                outcome_unknown=True,
+            ))
+        if len(self._unresolved) + len(scopes) > _MAX_UNRESOLVED:
+            raise SmsAPIError(failure(
+                _CONFIRM, "service_onboarding_busy", "待核对的开通操作较多，请到短信控制台查看"
+            ))
+        for scope in scopes:
+            self._unresolved[scope] = _SubmissionReservation("submission_in_progress")
+
+    async def read(
+        self, call, credentials: Credentials, product: SmsOnboardingProduct = "sms",
+        products: list[SmsProduct] | None = None,
+    ) -> dict:
+        _validate_selection(product, products)
+        if product == "all":
+            from .all_service_onboarding import read_all_onboarding
+            return await read_all_onboarding(call, credentials, self, products)
         scope = self._scope(credentials, product)
         reservation_at_start = self._unresolved.get(scope)
         view = await read_service_onboarding(call, credentials, product=product)
+        return self._overlay(credentials, product, view, reservation_at_start)
+
+    def _overlay(self, credentials, product, view, reservation_at_start):
+        scope = self._scope(credentials, product)
         unresolved = self._unresolved.get(scope)
         if unresolved is None:
             return view
@@ -240,21 +292,16 @@ class ServiceOnboarding:
         return view
 
     async def submit(
-        self, call, credentials: Credentials, confirmation: str, product: SmsProduct = "sms"
+        self, call, credentials: Credentials, confirmation: str,
+        product: SmsOnboardingProduct = "sms", products: list[SmsProduct] | None = None,
     ) -> dict:
         """submit 重新核对协议，原子占位后签署或开通，明确终态才释放占位。"""
+        _validate_selection(product, products)
+        if product == "all":
+            from .all_service_onboarding import submit_all_onboarding
+            return await submit_all_onboarding(call, credentials, self, confirmation, products)
         scope = self._scope(credentials, product)
-        if scope in self._unresolved:
-            raise SmsAPIError(failure(
-                _CONFIRM, "service_submission_pending", "上次提交待核对，请刷新状态，勿重复提交",
-                outcome_unknown=True,
-            ))
-        if len(self._unresolved) >= _MAX_UNRESOLVED:
-            raise SmsAPIError(failure(
-                _CONFIRM, "service_onboarding_busy", "待核对的开通操作较多，请到短信控制台查看"
-            ))
-        # 在读取可提交状态之前占位，避免并发请求持有同一份旧的商品状态。
-        self._unresolved[scope] = _SubmissionReservation("submission_in_progress")
+        self._reserve(credentials, [product])
         write_started = False
         try:
             view, valid_confirmations = await _read_service_onboarding_with_confirmations(
@@ -269,7 +316,7 @@ class ServiceOnboarding:
                 write_started = True
                 view = await _submit_service_onboarding(call, credentials, view, product=product)
         except SmsAPIError as exc:
-            if write_started and exc.result["error"].get("outcome_unknown"):
+            if write_started and _uncertain_write(exc):
                 self._unresolved[scope] = _SubmissionReservation("submission_outcome_unknown")
             else:
                 self._unresolved.pop(scope, None)

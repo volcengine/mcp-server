@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from .models import ApiModel, Channel, OverseasChannel, SmsProduct, Text
+from .models import ApiModel, Channel, OverseasChannel, SmsOnboardingProduct, Text
 from .upload_models import MAX_UPLOAD_ENCODED_LENGTH, FileContent
 
 MaterialDrafts = Annotated[list[FileContent], Field(max_length=5)]
@@ -217,7 +217,7 @@ class TemplateFormPrefill(ApiModel):
 
 
 class ServiceFormPrefill(ApiModel):
-    product: SmsProduct = "sms"
+    product: SmsOnboardingProduct = "sms"
 
 
 class OverseasShortUrlPrefill(ApiModel):

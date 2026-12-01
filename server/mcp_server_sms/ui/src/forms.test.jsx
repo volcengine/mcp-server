@@ -464,7 +464,7 @@ it('开通表单展示协议，单独确认后提交，刷新未生效时不再�
   await user.click(screen.getByRole('checkbox'));
   await user.click(submit);
   await screen.findByText('开通请求已受理，等待状态更新');
-  expect(api.call).toHaveBeenCalledWith('submit_sms_service_onboarding', { confirmation: 'confirm-current' }, { write: true });
+  expect(api.call).toHaveBeenCalledWith('submit_sms_service_onboarding', { confirmation: 'confirm-current' }, { write: true, requireReceipt: true });
   await user.click(screen.getByRole('button', { name: '刷新服务状态' }));
   expect(screen.queryByRole('button', { name: '同意协议并开通' })).toBeNull();
 });

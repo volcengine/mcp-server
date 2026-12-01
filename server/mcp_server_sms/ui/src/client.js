@@ -6,9 +6,9 @@ import { failureSchema, materialUploadPlanSchema, recipientsUploadPlanSchema } f
 export const MAX_UPLOAD_BYTES = config.maxUploadBytes;
 
 export class OperationError extends Error {
-  constructor(message, { code, unknown = false, requestId, backendResponse, httpStatus, field } = {}) {
+  constructor(message, { code, unknown = false, requestId, backendResponse, httpStatus, field, source } = {}) {
     super(message);
-    Object.assign(this, { code, unknown, requestId, backendResponse, httpStatus, field });
+    Object.assign(this, { code, unknown, requestId, backendResponse, httpStatus, field, source });
   }
 }
 
@@ -40,6 +40,7 @@ export class SmsFormClient {
         requestId: envelope?.request_id,
         backendResponse: error?.backend_response,
         httpStatus: error?.http_status,
+        source: error?.source,
       });
     }
     return envelope.result;

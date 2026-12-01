@@ -98,8 +98,12 @@ body { font-family: var(--font-sans, Inter, "PingFang SC", system-ui, sans-serif
 .sms-app .traffic-kind { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
 .sms-app .traffic-kind .arco-select { width: 160px; }
 .sms-app:has(.service-page) { display: flow-root; }
+.sms-app .service-link-wrapper { min-width: 0; overflow-wrap: anywhere; }
 .sms-app .service-link { min-width: 0; height: auto; padding: 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .sms-app .service-link-fallback { min-width: 0; overflow-wrap: anywhere; }
+.sms-app .service-link[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.sms-app .service-link:focus-visible { outline: 2px solid rgb(var(--primary-6)); outline-offset: 3px; }
+.sms-app .service-link-fallback small { display: block; font-size: 12px; color: var(--color-text-3); }
 .sms-app .service-link-fallback code { display: block; font-size: 12px; color: var(--color-text-3); }
 .sms-app .service-protocols li { padding: 10px 0; }
 .sms-app .service-support { margin-top: 18px; font-size: 12px; color: var(--color-text-2); overflow-wrap: anywhere; }
