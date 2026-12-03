@@ -43,7 +43,7 @@
 | 文件上传 | `prepare_material_upload`、`complete_material_upload`、`prepare_recipients_upload`、`complete_recipients_upload` |
 | 服务开通 | `get_sms_service_onboarding`、`submit_sms_service_onboarding` |
 | 资质核验 | `recognize_qualification_document`、`check_qualification_enterprise`、`check_qualification_person`、`send_verification_code`、`verify_code` |
-| 申请与引流录入 | `submit_qualification`、`submit_signature`、`preview_template`、`submit_template`、`preview_overseas_template`、`submit_overseas_template`、`preview_traffic_resource`、`submit_traffic_resources` |
+| 申请与引流录入 | `submit_qualification`、`submit_signature`、`preview_template`、`submit_template`、`submit_overseas_template`、`preview_traffic_resource`、`submit_traffic_resources` |
 | 发送和群发管理 | `send_batch_test_sms`、`create_batch_task`、`start_batch_task`、`cancel_batch_task` |
 
 这些工具声明 `visibility=["app"]`，由遵循规范的宿主从模型工具列表中排除。可见性不是鉴权：每次调用仍校验客户凭据，最终资源权限由短信/IAM 执行。
@@ -77,7 +77,7 @@ OCR、企业和人员核验详细结果固定放在 `_meta["sms/form"]`，没有
 
 ## 国际模板创建页面
 
-`open_overseas_template_form` 打开同页填写和实时预览的创建页。有效预填消息组核实后只读展示，未指定或失效时提供选择；名称、国际营销/验证码类型、可选用途及正文对齐控制台国际弹窗，不展示短链或国内签名配置。客户点击“确定”即确认本次申请，后台执行既有前检及确认票据校验后调用 `ApplySmsTemplate(area=overseas)`，不额外要求核对页面或勾选。首尾空白不裁剪；保留变量及禁用消息组阻断。
+`open_overseas_template_form` 打开同页填写和实时预览的创建页。有效预填消息组核实后只读展示，未指定或失效时提供选择；名称、国际营销/验证码类型、可选用途及正文对齐控制台国际弹窗，不展示短链或国内签名配置。客户点击“确定”即确认本次申请，后台直接校验参数与消息组状态后调用 `ApplySmsTemplate(area=overseas)`，不额外要求核对页面或勾选。首尾空白不裁剪；保留变量及禁用消息组阻断。
 
 实时条数只是固定正文的本地估算，并非真实计费；名称 50 字符及已有 MCP 100 字节上限保留。申请回执不等于审核通过，未知写入不能自动重试，允许只读查询核实。
 

@@ -2,23 +2,18 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { checkedOverseasTemplatePreview, OverseasTemplateForm, overseasTemplatePayload } from './overseas-template.jsx';
+import { OverseasTemplateForm, overseasTemplatePayload } from './overseas-template.jsx';
 import { templateEstimate } from './overseas-template-fields.jsx';
 import { SmsApp } from './app.jsx';
 import { OperationError, SmsFormClient } from './client.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-const token = { expires_at: 2000000000, signature: 'b'.repeat(64) };
 const draft = { subAccount: 'intl-grp', name: 'Login OTP', channelType: 'I18N_OTP', content: 'Your code is ${code}.', desc: 'App login verification' };
 const group = { subAccountId: 'intl-grp', subAccountName: '海外消息组', status: 1 };
-function preview(request, extra = {}) {
-  return { area: 'overseas', request: { ...request, area: 'overseas' }, variables: ['code'], signatureRequired: false, confirmation: token, ...extra };
-}
 function client() {
   return { report: vi.fn().mockResolvedValue(), canOpenLinks: () => true, openLink: vi.fn().mockResolvedValue(),
     query: vi.fn(async () => ({ list: [group], total: 1 })),
-    call: vi.fn(async (name, args) => {
-      if (name === 'preview_overseas_template') return preview(args.request);
+    call: vi.fn(async (name) => {
       if (name === 'submit_overseas_template') return { templateId: 'ST_intl_1', applyId: '2001', status: 1 };
       if (name === 'list_templates') return { list: [
         { templateId: 'ST_intl_1', id: '2001', status: 1, isOrder: true },
@@ -48,14 +43,14 @@ it('对齐国际弹窗：上下文消息组只读、实时预览、取消确定�
   expect(screen.getByText('模板ID：ST_intl_1')).toBeTruthy();
   expect(screen.queryByText(/模板编号|申请单号/)).toBeNull();
   expect(screen.queryByText('2001', { exact: false })).toBeNull();
-  expect(api.call.mock.calls.map(([name]) => name)).toEqual(['preview_overseas_template', 'submit_overseas_template']);
-  expect(api.call.mock.calls[1]).toEqual(['submit_overseas_template', { request: { ...draft, area: 'overseas' }, confirmation: token }, { write: true, requireReceipt: true }]);
-  expect(api.report).toHaveBeenCalledWith({ form: 'overseas_template', state: 'submitted', templateId: 'ST_intl_1', applyId: '2001', status: 1 });
+  expect(api.call.mock.calls.map(([name]) => name)).toEqual(['submit_overseas_template']);
+  expect(api.call.mock.calls[0]).toEqual(['submit_overseas_template', { request: { ...draft, area: 'overseas' } }, { write: true, requireReceipt: true }]);
+  expect(api.report).toHaveBeenCalledWith({ form: 'overseas_template', state: 'submitted', templateId: 'ST_intl_1', status: 1 });
   expect(screen.queryByRole('button', { name: '确定' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '刷新审核状态' }));
-  await screen.findByText(/本次申请单 审核中/);
+  await screen.findByText(/申请单 审核中/);
   expect(screen.getByText(/正式模板 审核通过/)).toBeTruthy();
-  expect(api.call.mock.calls[2]).toEqual(['list_templates', { area: 'overseas', sub_accounts: ['intl-grp'], template_id: 'ST_intl_1', custom_only: true }]);
+  expect(api.call.mock.calls[1]).toEqual(['list_templates', { area: 'overseas', sub_accounts: ['intl-grp'], template_id: 'ST_intl_1', custom_only: true }]);
 });
 
 it('正文修改即时更新预览，不发出模型或业务请求，保留首尾空白', async () => {
@@ -69,7 +64,7 @@ it('正文修改即时更新预览，不发出模型或业务请求，保留首�
   expect(api.call).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: '确定' }));
   await screen.findByText('国际模板申请已提交');
-  expect(api.call.mock.calls[1][1].request.content).toBe(content);
+  expect(api.call.mock.calls[0][1].request.content).toBe(content);
 });
 
 it('未给消息组时提供候选，选择后直接提交，不额外固定用户选择', async () => {
@@ -96,7 +91,7 @@ it('营销模板不展示或隐式提交短链预填，且不用国内营销退�
   expect(screen.queryByText('使用平台生成短链')).toBeNull();
   await user.click(screen.getByRole('button', { name: '确定' }));
   await screen.findByText('国际模板申请已提交');
-  expect(api.call.mock.calls[1][1].request).toEqual({ ...draft, content: prefill.content, channelType: 'I18N_MKT', area: 'overseas' });
+  expect(api.call.mock.calls[0][1].request).toEqual({ ...draft, content: prefill.content, channelType: 'I18N_MKT', area: 'overseas' });
 });
 
 it.each([
@@ -146,7 +141,7 @@ it('无效预填消息组允许改选，不伪造已核实上下文', async () =
   expect(screen.getByRole('combobox', { name: '消息组' })).toBeTruthy();
 });
 
-it('取消不写入，迟到预检在卸载后不会提交', async () => {
+it('取消不写入，提交中卸载不会上报重复回执', async () => {
   const api = client(), user = userEvent.setup();
   const page = render(<OverseasTemplateForm client={api} prefill={draft} />); await ready();
   await user.click(screen.getByRole('button', { name: '取消' }));
@@ -158,11 +153,12 @@ it('取消不写入，迟到预检在卸载后不会提交', async () => {
   const next = client(); next.call.mockImplementation(() => new Promise(done => { resolve = done; }));
   const second = render(<OverseasTemplateForm client={next} prefill={draft} />); await ready();
   await user.click(screen.getByRole('button', { name: '确定' }));
-  second.unmount(); await act(async () => resolve(preview(draft)));
+  second.unmount(); await act(async () => resolve({ templateId: 'ST_intl_1', status: 1 }));
   expect(next.call).toHaveBeenCalledTimes(1);
+  expect(next.report).not.toHaveBeenCalled();
 });
 
-it('双击确定只预检提交一次，期间不可修改或取消', async () => {
+it('双击确定只提交一次，期间不可修改或取消', async () => {
   const api = client(), user = userEvent.setup(); let resolve;
   const normal = api.call.getMockImplementation();
   api.call.mockImplementation((name, args) => name === 'submit_overseas_template' ? new Promise(done => { resolve = done; }) : normal(name, args));
@@ -170,25 +166,9 @@ it('双击确定只预检提交一次，期间不可修改或取消', async () =
   await user.dblClick(screen.getByRole('button', { name: '确定' }));
   expect(screen.getByRole('button', { name: '取消' }).disabled).toBe(true);
   expect(screen.getByRole('textbox', { name: '模版内容' }).disabled).toBe(true);
-  expect(api.call).toHaveBeenCalledTimes(2);
+  expect(api.call).toHaveBeenCalledTimes(1);
   await act(async () => resolve({ templateId: 'ST_intl_1', status: 1 }));
   await screen.findByText('国际模板申请已提交');
-});
-
-it('预检网络失败可以直接重试确定，不误锁为未知写入', async () => {
-  const api = client(), user = userEvent.setup(); api.call.mockRejectedValueOnce(new Error('预检连接中断'));
-  render(<OverseasTemplateForm client={api} prefill={draft} />); await ready();
-  await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText('预检连接中断');
-  expect(screen.getByRole('button', { name: '确定' }).disabled).toBe(false);
-  expect(screen.queryByRole('button', { name: '查询同名记录' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText('国际模板申请已提交');
-});
-
-it('预检返回不同正文不自动写入', async () => {
-  const api = client(), user = userEvent.setup(); api.call.mockResolvedValueOnce(preview({ ...draft, content: 'tampered' }));
-  render(<OverseasTemplateForm client={api} prefill={draft} />); await ready();
-  await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText(/核对结果与填写内容不一致/);
-  expect(api.call).toHaveBeenCalledTimes(1);
 });
 
 it.each(['read-timeout', 'bridge-disconnect', 'missing-envelope', 'empty-error'])('写回执未确定时只允许查询，不重复提交 %s', async mode => {
@@ -213,6 +193,30 @@ it.each(['read-timeout', 'bridge-disconnect', 'missing-envelope', 'empty-error']
   await user.click(screen.getByRole('button', { name: '确定' })); expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
+it('预检无业务码失败带 outcome_unknown=false 时不锁按钮，可直接重试确定', async () => {
+  const api = client(), user = userEvent.setup(), normal = api.call.getMockImplementation();
+  let calls = 0;
+  const bridge = new SmsFormClient({
+    callServerTool: vi.fn(async () => ({
+      isError: true,
+      structuredContent: {
+        success: false, action: 'GetSubAccountDetail', request_id: 'precheck-req', result: null,
+        error: { code: null, message: '消息组查询异常', outcome_unknown: false },
+      },
+    })),
+  });
+  api.call.mockImplementation((name, ...args) => name === 'submit_overseas_template' && ++calls === 1
+    ? bridge.call(name, ...args) : normal(name, ...args));
+  render(<OverseasTemplateForm client={api} prefill={draft} />); await ready();
+  await user.click(screen.getByRole('button', { name: '确定' }));
+  await screen.findByText('消息组查询异常');
+  expect(screen.queryByText('申请结果待核实')).toBeNull();
+  expect(screen.getByRole('button', { name: '确定' }).disabled).toBe(false);
+  expect(screen.getByRole('button', { name: '取消' }).disabled).toBe(false);
+  await user.click(screen.getByRole('button', { name: '确定' }));
+  await screen.findByText('国际模板申请已提交');
+});
+
 it('明确拒绝保留输入，修改后点确定可重新提交', async () => {
   const api = client(), user = userEvent.setup(), normal = api.call.getMockImplementation(); let writes = 0;
   api.call.mockImplementation(async (name, args) => {
@@ -225,14 +229,14 @@ it('明确拒绝保留输入，修改后点确定可重新提交', async () => {
   await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText('国际模板申请已提交');
 });
 
-it('仅有申请单号时隐藏编号，但保留内部回执且不虚构模板ID', async () => {
+it('缺少模板ID的回执视为结果待核实，不降级为已提交', async () => {
   const api = client(), user = userEvent.setup(), normal = api.call.getMockImplementation();
   api.call.mockImplementation((name, args) => name === 'submit_overseas_template' ? { applyId: '9007199254740993', status: 1 } : normal(name, args));
   render(<OverseasTemplateForm client={api} prefill={draft} />); await ready();
-  await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText('国际模板申请已提交');
-  expect(screen.queryByText(/申请单号|9007199254740993|模板ID/)).toBeNull();
-  expect(api.report).toHaveBeenCalledWith({ form: 'overseas_template', state: 'submitted', applyId: '9007199254740993', status: 1 });
-  expect(screen.queryByRole('button', { name: '刷新审核状态' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '确定' })); await screen.findByText('申请结果待核实');
+  expect(screen.queryByText('国际模板申请已提交')).toBeNull();
+  expect(api.report).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '查询同名记录' })).toBeTruthy();
 });
 
 it('宿主不允许原生表单提交时，输入框 Enter 提交、正文 Enter 只换行', async () => {
@@ -254,7 +258,6 @@ it('payload 保留名称长度契约、拒绝非法变量，不引入国内变�
   expect(() => overseasTemplatePayload({ ...draft, content: '${volc_sms_url_token}' })).toThrow('volc_sms_url_token');
   expect(overseasTemplatePayload({ ...draft, content: 'Welcome', desc: '' })).not.toHaveProperty('desc');
   expect(overseasTemplatePayload({ ...draft, content: '${first}${second}' }).content).toBe('${first}${second}');
-  expect(() => checkedOverseasTemplatePreview(preview(draft), { ...draft, area: 'overseas', content: 'different' })).toThrow(OperationError);
 });
 
 it.each([

@@ -133,7 +133,7 @@ ACTIONS = {
     "GetSmsTemplateList": Action("GET", private_result_fields=_RESOURCE_PRIVATE_FIELDS),
     "GetPublicTemplateList": Action("GET"),
     "ApplySmsTemplate": Action(
-        "POST", required_any=("templateId", "id", "applyId", "status", "reviewStatus"),
+        "POST", required_any=("templateId",),
         uncertain_error_codes=frozenset({"1999", "SY:0500"}),
     ),
     "SendSms": Action("POST", required_any=("MessageID", "MessageId", "MessageIds")),

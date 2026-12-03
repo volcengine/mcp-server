@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Result } from '@arco-design/web-react';
 import { Feedback, useOperation } from './common.jsx';
 import { OperationError, page, withPrefilledOptions } from './client.js';
-import { messageGroupSchema, overseasTemplatePreviewSchema } from './contracts.js';
+import { messageGroupSchema } from './contracts.js';
 import { templateVariables } from './template-variables.js';
 import { OverseasTemplateFields, overseasChannels } from './overseas-template-fields.jsx';
 import './styles/overseas-template.css';
@@ -34,32 +34,14 @@ export function overseasTemplatePayload(values) {
     content: values.content, area: 'overseas', ...(values.desc ? { desc: values.desc } : {}) };
 }
 
-function sameValue(left, right) {
-  if (left === right) return true;
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const keys = Object.keys(left).filter(key => left[key] !== undefined);
-  const other = Object.keys(right).filter(key => right[key] !== undefined);
-  return keys.length === other.length && keys.every(key => Object.hasOwn(right, key) && sameValue(left[key], right[key]));
-}
-
-export function checkedOverseasTemplatePreview(result, request) {
-  if (!overseasTemplatePreviewSchema.safeParse(result).success) {
-    throw new OperationError('国际模板核对结果不完整，请重新核对。');
-  }
-  if (!sameValue(request, result.request)) {
-    throw new OperationError('国际模板核对结果与填写内容不一致，请重新核对。');
-  }
-  return result;
-}
-
-export function formatOverseasTemplateStatus(row, applyId) {
+export function formatOverseasTemplateStatus(row) {
   const description = typeof row?.statusDescription === 'string' ? row.statusDescription.trim() : '';
-  const code = row?.status ?? row?.reviewStatus;
+  const code = row?.status;
   const label = description || (code !== undefined && code !== null ? (templateStatusLabels[code] ?? `状态 ${code}`) : '状态未知');
   const reason = typeof row?.reason === 'string' ? row.reason.trim() : '';
   let kind = '模板记录';
   if (row?.isOrder === false) kind = '正式模板';
-  if (row?.isOrder === true) kind = applyId && row.id === applyId ? '本次申请单' : '申请单';
+  if (row?.isOrder === true) kind = '申请单';
   return kind + ' ' + (reason ? `${label}（${reason}）` : label);
 }
 
@@ -138,27 +120,19 @@ export function OverseasTemplateForm({ client, prefill }) {
     }
     setFieldErrors({}); setStatus(null);
     return operation.run(async () => {
-      let writeStarted = false;
       try {
-        // 点击确定即授权所展示申请；必要确认票据在后台生成，不增加用户操作步骤。
-        const checked = checkedOverseasTemplatePreview(await client.call('preview_overseas_template', { request }), request);
-        if (!live.current || ended.current) return;
-        writeStarted = true; setAttempt(request);
-        const result = await client.call('submit_overseas_template', {
-          request: checked.request, confirmation: checked.confirmation,
-        }, { write: true, requireReceipt: true });
+        setAttempt(request);
+        const result = await client.call('submit_overseas_template', { request }, { write: true, requireReceipt: true });
         const templateId = nonEmptyId(result?.templateId);
-        const applyId = nonEmptyId(result?.applyId ?? result?.id);
-        if (!templateId && !applyId && result?.status == null && result?.reviewStatus == null) {
-          throw new OperationError('国际模板申请结果不完整，请查询国际模板列表核实。', { unknown: true, code: 'invalid_response' });
+        if (!templateId) {
+          throw new OperationError('国际模板申请结果缺少模板ID，请查询国际模板列表核实。', { unknown: true, code: 'invalid_response' });
         }
         if (!live.current) return;
-        setReceipt({ ...result, templateId, applyId, ...request });
+        setReceipt({ ...result, templateId, ...request });
         setAttempt(null);
-        await client.report({ form: 'overseas_template', state: 'submitted',
-          ...(templateId ? { templateId } : {}), ...(applyId ? { applyId } : {}), status: result?.status ?? result?.reviewStatus });
+        await client.report({ form: 'overseas_template', state: 'submitted', templateId, status: result?.status });
       } catch (cause) {
-        const uncertain = writeStarted && (!(cause instanceof OperationError) || cause.unknown);
+        const uncertain = !(cause instanceof OperationError) || cause.unknown;
         if (live.current && !uncertain) setAttempt(null);
         if (cause instanceof OperationError && cause.unknown === uncertain) throw cause;
         throw new OperationError(cause instanceof Error ? cause.message : '操作未完成，请核对当前结果。', {
@@ -191,9 +165,9 @@ export function OverseasTemplateForm({ client, prefill }) {
     <Result status="success" title="国际模板申请已提交" subTitle={`${receipt.name} 已提交；受理不等于审核通过。`} />
     {feedback}
     <p>当前消息组：{receipt.subAccount}</p>
-    {receipt.templateId && <p>模板ID：{receipt.templateId}</p>}
-    {receipt.templateId && <Button htmlType="button" loading={lookup.busy} disabled={lookup.busy} onClick={refreshStatus}>刷新审核状态</Button>}
-    {status && <p>{status.rows.length ? `本次匹配 ${status.matchedCount} 条，展示 ${status.rows.length} 条。${status.rows.map(row => formatOverseasTemplateStatus(row, receipt.applyId)).join('，')}`
+    <p>模板ID：{receipt.templateId}</p>
+    <Button htmlType="button" loading={lookup.busy} disabled={lookup.busy} onClick={refreshStatus}>刷新审核状态</Button>
+    {status && <p>{status.rows.length ? `本次匹配 ${status.matchedCount} 条，展示 ${status.rows.length} 条。${status.rows.map(row => formatOverseasTemplateStatus(row)).join('，')}`
       : '暂未查到该模板的审核记录，请稍后刷新。'}</p>}
   </section></main>;
   return <main className="intl-template-page" ref={form}>

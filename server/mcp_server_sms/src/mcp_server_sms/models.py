@@ -211,11 +211,6 @@ class SmsSendRequest(ApiModel):
     template_params: dict[str, str] = Field(default_factory=dict, alias="templateParams", repr=False)
 
 
-class OverseasShortUrlConfig(ApiModel):
-    is_enabled: Literal["0", "1"] | None = Field(None, alias="isEnabled")
-    is_need_click_details: Literal["0", "1"] | None = Field(None, alias="isNeedClickDetails")
-
-
 class OverseasTemplateApplication(ApiModel):
     """OverseasTemplateApplication 承载国际/港澳台短信模板申请参数（area 固定 overseas，无需签名）。"""
 
@@ -225,7 +220,6 @@ class OverseasTemplateApplication(ApiModel):
     content: Text = Field(repr=False)
     area: Literal["overseas"] = "overseas"
     description: str | None = Field(None, alias="desc")
-    short_url_config: OverseasShortUrlConfig | None = Field(None, alias="shortUrlConfig")
 
 
 class OverseasSmsSendRequest(ApiModel):

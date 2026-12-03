@@ -69,11 +69,18 @@ def _aggregate(account, views, selected):
 
 
 def _confirmation(view, account, credentials):
+    selected = set(view["products"])
+    scoped_view = {**view, "items": [row for row in view["items"] if row["product"] in selected]}
+    selected_catalog = {item["id"] for product in selected for item in _CATALOGS[product]["protocols"]}
+    ignored_documents = {
+        doc_id for product in selected for doc_id in _CATALOGS[product]["otherProductProtocolIds"]
+    } - selected_catalog
+    documents = sorted({doc_id for doc_id in account.documents if doc_id not in ignored_documents})
     payload = json.dumps({
-        "view": view, "accountStatus": account.status, "newAccount": account.new_account,
-        "documents": sorted(set(account.documents)),
+        "view": scoped_view, "accountStatus": account.status, "newAccount": account.new_account,
+        "documents": documents,
         "states": [{"product": row.product, "status": row.status, "userStatus": row.user_status,
-                    "isAllowed": row.allowed} for row in sorted(account.list, key=lambda item: item.product) if row.product in view["products"]],
+                    "isAllowed": row.allowed} for row in sorted(account.list, key=lambda item: item.product) if row.product in selected],
         "accessKey": credentials.access_key, "sessionToken": credentials.session_token,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     return hmac.digest(credentials.secret_key.encode(), b"sms-onboarding-all\0" + payload, "sha256").hex()

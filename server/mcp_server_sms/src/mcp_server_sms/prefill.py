@@ -220,15 +220,9 @@ class ServiceFormPrefill(ApiModel):
     product: SmsOnboardingProduct = "sms"
 
 
-class OverseasShortUrlPrefill(ApiModel):
-    is_enabled: Literal["0", "1"] | None = Field(None, alias="isEnabled")
-    is_need_click_details: Literal["0", "1"] | None = Field(None, alias="isNeedClickDetails")
-
-
 class OverseasTemplateFormPrefill(ApiModel):
     sub_account: str | None = Field(None, alias="subAccount")
     name: str | None = None
     channel_type: OverseasChannel | None = Field(None, alias="channelType")
     content: str | None = Field(None, repr=False)
     description: str | None = Field(None, alias="desc")
-    short_url_config: OverseasShortUrlPrefill | None = Field(None, alias="shortUrlConfig")

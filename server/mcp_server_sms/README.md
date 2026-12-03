@@ -45,7 +45,7 @@ Send and template previews return a `confirmation` object with `expires_at` and 
 | File upload | `prepare_material_upload`, `complete_material_upload`, `prepare_recipients_upload`, `complete_recipients_upload` |
 | Service activation | `get_sms_service_onboarding`, `submit_sms_service_onboarding` |
 | Qualification checks | `recognize_qualification_document`, `check_qualification_enterprise`, `check_qualification_person`, `send_verification_code`, `verify_code` |
-| Business applications | `submit_qualification`, `submit_signature`, `preview_template`, `submit_template`, `preview_overseas_template`, `submit_overseas_template`, `preview_traffic_resource`, `submit_traffic_resources` |
+| Business applications | `submit_qualification`, `submit_signature`, `preview_template`, `submit_template`, `submit_overseas_template`, `preview_traffic_resource`, `submit_traffic_resources` |
 | Sending and batch management | `send_batch_test_sms`, `create_batch_task`, `start_batch_task`, `cancel_batch_task` |
 
 These tools declare `visibility=["app"]` and must not be offered to the model by a compliant host. Qualification OCR and identity checks always return details through `_meta["sms/form"]`; there is no model-visible override. Metadata still passes through the host and is not end-to-end encrypted.
@@ -73,7 +73,7 @@ The MCP retains agreement-first, activation-second, readback-last ordering. Mult
 
 ## International template creation
 
-`open_overseas_template_form` opens a single-page editor with a live SMS preview. A verified prefilled message group is read-only; absent or invalid groups remain selectable. The editor follows the console's international modal (name, international marketing/OTP type, optional purpose and content), without domestic signature or short-link controls. Clicking Confirm authorizes the displayed application; existing prechecks and signed confirmation verification run in the background before `ApplySmsTemplate(area=overseas)`, without another review page or consent checkbox. Disabled groups and the reserved `volc_sms_url_token` variable are rejected; whitespace is preserved.
+`open_overseas_template_form` opens a single-page editor with a live SMS preview. A verified prefilled message group is read-only; absent or invalid groups remain selectable. The editor follows the console's international modal (name, international marketing/OTP type, optional purpose and content), without domestic signature or short-link controls. Clicking Confirm validates the request and message group status on the server and directly submits `ApplySmsTemplate(area=overseas)`, without another review page or consent checkbox. Disabled groups and the reserved `volc_sms_url_token` variable are rejected; whitespace is preserved.
 
 Live segment counts are local fixed-content estimates, not actual billing. Existing 50-character and 100-byte name limits remain. Acceptance is not approval; unknown writes remain locked and can only be reconciled with read-only queries.
 

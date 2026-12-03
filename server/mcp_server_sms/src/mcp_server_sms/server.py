@@ -60,7 +60,7 @@ from .overseas_checks import (
     list_overseas_templates,
     normalize_overseas_mobile,
     prepare_overseas_sms_send,
-    prepare_overseas_template_application,
+    validate_overseas_template_submission,
 )
 from .prefill import (
     BatchFormPrefill,
@@ -622,41 +622,18 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
             ))
         return await call("ApplySmsTemplateV2ForAgent", template_apply_payload(view))
 
-    @mcp.tool(annotations=READ, structured_output=False, meta=APP_ONLY_META)
-    async def preview_overseas_template(
-        ctx: Context, request: OverseasTemplateApplication
-    ) -> CallToolResult:
-        """核对国际/港澳台模板申请参数和消息组并返回页面预览。"""
-        credentials = credentials_for(ctx)
-        view = await prepare_overseas_template_application(
-            lambda action, params: invoke_as(credentials, action, params), request, credentials
-        )
-        return private_result({"success": True, "action": "preview_overseas_template", "result": view})
-
     @mcp.tool(annotations=WRITE, structured_output=True, meta=APP_ONLY_META)
     async def submit_overseas_template(
-        ctx: Context, request: OverseasTemplateApplication, confirmation: PreviewConfirmation
+        ctx: Context, request: OverseasTemplateApplication
     ) -> dict[str, Any]:
-        """再次核对国际/港澳台模板申请参数后提交（ApplySmsTemplate，area=overseas）。"""
+        """核对国际/港澳台模板申请参数和消息组后提交（ApplySmsTemplate，area=overseas）。"""
         credentials = credentials_for(ctx)
 
         async def call(action, params):
             return await invoke_as(credentials, action, params)
 
-        view = await prepare_overseas_template_application(
-            call, request, credentials, expires_at=confirmation.expires_at
-        )
-        if not hmac.compare_digest(confirmation.signature, view["confirmation"]["signature"]):
-            raise SmsAPIError(failure(
-                "ApplySmsTemplate", "overseas_template_confirmation_changed",
-                "国际模板参数或账号信息已变化，请重新核对模板申请",
-            ))
-        if int(time()) >= confirmation.expires_at:
-            raise SmsAPIError(failure(
-                "ApplySmsTemplate", "overseas_template_confirmation_expired",
-                "国际模板申请预览已过期，请重新核对并确认",
-            ))
-        return await call("ApplySmsTemplate", view["request"])
+        body = await validate_overseas_template_submission(call, request)
+        return await call("ApplySmsTemplate", body)
 
     @mcp.tool(annotations=READ, structured_output=True)
     async def preview_sms_send(ctx: Context, request: SmsSendRequest) -> dict[str, Any]:

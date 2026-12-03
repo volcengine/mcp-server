@@ -101,16 +101,6 @@ def validate_overseas_template(request: OverseasTemplateApplication) -> list[str
             variables = extract_overseas_variables(request.content, action="ApplySmsTemplate")
             if "volc_sms_url_token" in variables:
                 _reject("reserved_template_variable", '不能使用变量名"volc_sms_url_token"，请修改变量名', "ApplySmsTemplate")
-            if (
-                request.short_url_config
-                and request.short_url_config.is_enabled == "1"
-                and request.channel_type != "I18N_MKT"
-            ):
-                _reject(
-                    "invalid_short_link",
-                    "仅国际营销短信（I18N_MKT）支持启用短链配置",
-                    "ApplySmsTemplate",
-                )
         except SmsAPIError as exc:
             observation.record(exc.result)
             raise
@@ -118,17 +108,14 @@ def validate_overseas_template(request: OverseasTemplateApplication) -> list[str
         return variables
 
 
-async def prepare_overseas_template_application(
+async def validate_overseas_template_submission(
     call,
     request: OverseasTemplateApplication,
-    credentials: Credentials,
-    *,
-    expires_at: int | None = None,
 ) -> dict[str, Any]:
-    """核对消息组与国际模板申请参数，生成仅给页面的确认预览。"""
-    with observe_call("form", "overseas_template", path="prepare") as observation:
+    """核对国际/港澳台模板申请参数与消息组状态，通过后返回提交载荷。"""
+    with observe_call("form", "overseas_template", path="validate_submission") as observation:
         try:
-            variables = validate_overseas_template(request)
+            validate_overseas_template(request)
             group = await call("GetSubAccountDetail", {"subAccount": request.sub_account})
             if not isinstance(group.get("result"), Mapping):
                 _reject("invalid_response", "消息组详情返回不完整，请确认消息组是否有效", "GetSubAccountDetail")
@@ -140,36 +127,16 @@ async def prepare_overseas_template_application(
             if "status" in detail and (type(detail["status"]) is not int or detail["status"] != 1):
                 _reject("invalid_response", "消息组状态无法确认，请核实后再提交", "GetSubAccountDetail")
             body = request.payload()
-            view: dict[str, Any] = {
-                "area": OVERSEAS_AREA,
-                "request": body,
-                "variables": variables,
-                "signatureRequired": False,
-            }
-            if expires_at is None:
-                expires_at = int(time()) + FORM_CONFIG["previewConfirmationTtlSeconds"]
-            encoded = json.dumps(
-                {
-                    "view": view,
-                    "accessKey": credentials.access_key,
-                    "sessionToken": credentials.session_token,
-                    "expiresAt": expires_at,
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-            signature = hmac.digest(
-                credentials.secret_key.encode(),
-                b"sms-overseas-template\0" + encoded,
-                "sha256",
-            ).hex()
-            view["confirmation"] = {"expires_at": expires_at, "signature": signature}
         except SmsAPIError as exc:
-            observation.record(exc.result)
-            raise
+            error = exc.result.get("error")
+            result = {
+                **exc.result,
+                "error": {**(error if isinstance(error, Mapping) else {}), "outcome_unknown": False},
+            }
+            observation.record(result)
+            raise SmsAPIError(result) from None
         observation.record({"success": True})
-        return view
+        return body
 
 
 def _value(item: Mapping[str, Any], *names: str) -> Any:

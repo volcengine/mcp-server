@@ -327,14 +327,13 @@ def test_template_submission_reports_the_outcome_of_the_physical_write(reply, co
         return reply
 
     with form_api(respond) as (call, calls):
-        view = private(call("preview_overseas_template", {"request": request}))
-        got = call("submit_overseas_template", {"request": request, "confirmation": view["confirmation"]})
+        got = call("submit_overseas_template", {"request": request})
         error = got["structuredContent"]["error"]
         assert got["isError"] and error["code"] == code and error["outcome_unknown"] is unknown
         if isinstance(reply, httpx.Response) and code in (1999, "SY:0500", 1007):
             assert error["message"] == "原始报错" and error["backend_response"] == reply.json()
             assert got["structuredContent"]["request_id"] == "ticket-request"
-        assert [a for a, _ in calls] == ["GetSubAccountDetail", "GetSubAccountDetail", "ApplySmsTemplate"]
+        assert [a for a, _ in calls] == ["GetSubAccountDetail", "ApplySmsTemplate"]
 
 
 def test_reconcile_uses_exact_name_before_limiting_the_returned_catalog():
@@ -371,11 +370,7 @@ def test_template_precheck_timeout_has_no_write_to_reconcile():
         assert [a for a, _ in calls] == ["GetSubAccountDetail"]
 
 
-def test_overseas_template_preview_submit_and_expiry(monkeypatch):
-    now = [2000000000]
-    for module in ("overseas_checks", "server"):
-        monkeypatch.setattr(f"mcp_server_sms.{module}.time", lambda: now[0])
-
+def test_overseas_template_open_and_direct_submit():
     def respond(action, params):
         if action == "GetSubAccountDetail":
             assert params["subAccount"] == "intl-grp"
@@ -404,42 +399,23 @@ def test_overseas_template_preview_submit_and_expiry(monkeypatch):
         assert opened["_meta"]["sms/form"]["prefill"] == request
         assert calls == []
 
-        bad_short = call(
-            "preview_overseas_template",
-            {"request": {**request, "shortUrlConfig": {"isEnabled": "1"}}},
+        rejected_short_prefill = call(
+            "open_overseas_template_form",
+            {"prefill": {**request, "channelType": "I18N_MKT", "shortUrlConfig": {"isEnabled": "1"}}},
         )
-        assert bad_short["isError"]
-        assert bad_short["structuredContent"]["error"]["code"] == "invalid_short_link"
+        assert rejected_short_prefill["isError"]
 
-        preview = private(call("preview_overseas_template", {"request": request}))
-        assert preview["area"] == "overseas"
-        assert preview["variables"] == ["code"]
-        assert preview["signatureRequired"] is False
-        assert "billingEstimate" not in preview
-        assert [name for name, _ in calls] == ["GetSubAccountDetail"]
-
-        tampered = call(
+        rejected_short_submit = call(
             "submit_overseas_template",
-            {"request": {**request, "name": "Changed"}, "confirmation": preview["confirmation"]},
+            {"request": {**request, "channelType": "I18N_MKT", "shortUrlConfig": {"isEnabled": "1"}}},
         )
-        assert tampered["isError"]
-        assert tampered["structuredContent"]["error"]["code"] == "overseas_template_confirmation_changed"
+        assert rejected_short_submit["isError"]
+        assert calls == []
 
-        submitted = call(
-            "submit_overseas_template",
-            {"request": request, "confirmation": preview["confirmation"]},
-        )
+        submitted = call("submit_overseas_template", {"request": request})
         assert not submitted.get("isError")
         assert submitted["structuredContent"]["result"]["templateId"] == "ST_intl_new"
-
-        now[0] += 300
-        expired = call(
-            "submit_overseas_template",
-            {"request": request, "confirmation": preview["confirmation"]},
-        )
-        assert expired["isError"]
-        assert expired["structuredContent"]["error"]["code"] == "overseas_template_confirmation_expired"
-        assert [name for name, _ in calls].count("ApplySmsTemplate") == 1
+        assert [name for name, _ in calls] == ["GetSubAccountDetail", "ApplySmsTemplate"]
 
 
 def test_overseas_send_preview_content_estimate_confirmation_and_message_id():
@@ -727,7 +703,7 @@ def test_overseas_mobile_masking_and_public_template_non_int_status():
 @pytest.mark.parametrize("content", ["Code ${volc_sms_url_token}", "${a}${volc_sms_url_token}${b}"])
 def test_overseas_template_reserved_variable_rejected_before_resource_query(content):
     with form_api(lambda *_: pytest.fail("不应调用业务接口")) as (call, calls):
-        result = call("preview_overseas_template", {"request": {
+        result = call("submit_overseas_template", {"request": {
             "subAccount": "g", "name": "OTP", "channelType": "I18N_OTP", "content": content,
         }})
         assert result["structuredContent"]["error"]["code"] == "reserved_template_variable"
@@ -748,24 +724,44 @@ def test_overseas_template_group_identity_and_status_fail_closed(detail, code):
         return detail
 
     with form_api(respond) as (call, calls):
-        result = call("preview_overseas_template", {"request": {
+        result = call("submit_overseas_template", {"request": {
             "subAccount": "g", "name": "OTP", "channelType": "I18N_OTP", "content": "Welcome",
         }})
         assert result["structuredContent"]["error"]["code"] == code
         assert [a for a, _ in calls] == ["GetSubAccountDetail"]
 
 
-def test_overseas_template_group_disabled_between_precheck_and_submit_never_writes():
-    disabled = False
-
-    def respond(action, params):
-        assert action == "GetSubAccountDetail"
-        return {"subAccountId": "g", "status": 2 if disabled else 1}
+def test_overseas_template_missing_template_id_is_rejected_as_invalid_response():
+    def respond(action, _params):
+        if action == "GetSubAccountDetail":
+            return {"subAccountId": "g", "status": 1}
+        assert action == "ApplySmsTemplate"
+        return {"applyId": "2001", "status": 1}
 
     request = {"subAccount": "g", "name": "OTP", "channelType": "I18N_OTP", "content": "Welcome"}
     with form_api(respond) as (call, calls):
-        checked = private(call("preview_overseas_template", {"request": request}))
-        disabled = True
-        result = call("submit_overseas_template", {"request": request, "confirmation": checked["confirmation"]})
-        assert result["structuredContent"]["error"]["code"] == "sub_account_disabled"
-        assert [a for a, _ in calls] == ["GetSubAccountDetail", "GetSubAccountDetail"]
+        result = call("submit_overseas_template", {"request": request})
+        assert result["isError"]
+        assert result["structuredContent"]["error"]["code"] == "invalid_response"
+        assert [a for a, _ in calls] == ["GetSubAccountDetail", "ApplySmsTemplate"]
+
+
+@pytest.mark.parametrize("reply,expected_code", [
+    (httpx.Response(500, json={"ResponseMetadata": {"RequestId": "precheck-req", "Error": {"Message": "网关异常"}}}), None),
+    (httpx.ReadTimeout("precheck timeout"), "ReadTimeout"),
+])
+def test_overseas_template_precheck_group_failure_marks_outcome_known_false(reply, expected_code):
+    def respond(action, _params):
+        assert action == "GetSubAccountDetail"
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    request = {"subAccount": "g", "name": "OTP", "channelType": "I18N_OTP", "content": "Welcome"}
+    with form_api(respond) as (call, calls):
+        result = call("submit_overseas_template", {"request": request})
+        assert result["isError"]
+        error = result["structuredContent"]["error"]
+        assert error["code"] == expected_code
+        assert error["outcome_unknown"] is False
+        assert [a for a, _ in calls] == ["GetSubAccountDetail"]

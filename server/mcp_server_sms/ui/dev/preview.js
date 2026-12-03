@@ -160,12 +160,9 @@ function tool({ name, arguments: args }) {
       code: 'preview_upload_unavailable', message: '本地样式预览不执行上传，请使用上传回归或联调环境。', outcome_unknown: false,
     } } };
   }
-  if (name === 'preview_overseas_template') return response({ area: 'overseas', request: args.request,
-    variables: [...new Set([...args.request.content.matchAll(/\$\{([A-Za-z0-9_]+)\}/g)].map(match => match[1]))],
-    signatureRequired: false, confirmation: { expires_at: 9999999999, signature: 'b'.repeat(64) } }, true);
   if (name === 'submit_overseas_template') {
     if (scenario.overseasUnknown) return templateFailure('1999', '模拟国际模板申请结果待核实，请查询记录。', true);
-    return response({ templateId: 'demo-intl-template', applyId: 'demo-intl-application', status: 1 });
+    return response({ templateId: 'demo-intl-template', status: 1 });
   }
   if (name === 'list_templates' && args.area === 'overseas') return response({ list: scenario.overseasUnknown ? []
     : [{ templateId: 'demo-intl-template', id: 'demo-intl-application', name: scenario.prefill?.name, channelType: scenario.prefill?.channelType, status: 1, isOrder: true }], matchedCount: scenario.overseasUnknown ? 0 : 1 });

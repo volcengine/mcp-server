@@ -39,21 +39,6 @@ export const templatePreviewSchema = z.object({
     expires_at: z.number().int().positive(), signature: confirmationSignature,
   }),
 });
-export const overseasTemplatePreviewSchema = z.object({
-  area: z.literal('overseas'),
-  request: z.object({
-    subAccount: z.string().min(1),
-    name: z.string().min(1),
-    channelType: z.enum(['I18N_OTP', 'I18N_MKT']),
-    content: z.string().min(1),
-    area: z.literal('overseas'),
-  }).passthrough(),
-  variables: z.array(z.string()),
-  signatureRequired: z.literal(false),
-  confirmation: z.object({
-    expires_at: z.number().int().positive(), signature: confirmationSignature,
-  }),
-});
 const fileMetadata = {
   name: z.string().min(1).max(255), size: z.number().int().positive(),
 };

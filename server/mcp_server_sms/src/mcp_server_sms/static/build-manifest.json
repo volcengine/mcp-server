@@ -11,13 +11,13 @@
     "ui/src/batch.jsx": "3b001fab3fd114930287483b7a0a14081f99769f470123826699853ad18c7c46",
     "ui/src/client.js": "ec4f872055b4de258770acda914ad903b806409c681bcda258eb87acd4f367d2",
     "ui/src/common.jsx": "3cb66c9aa30b26478fe50ca8dd8d929add49274304696a1e0dc7ab7858fc0886",
-    "ui/src/contracts.js": "9277057d88c6bc94b5362fa0676c76c47a44a9db375483442b58c4a3dd348dd4",
+    "ui/src/contracts.js": "216ff043a59bbd6ba6547a2f66517d2dea8d3ed8e00209ad0e22b8a29f0e6bf3",
     "ui/src/display-mode.js": "cbca02591ef0fbb321933d3a58721eeff24a856c3dad881c40d0ab04ebb7a169",
     "ui/src/files.jsx": "729dab47c4db47ffa61c529180976e7f9e9c21c9533648c21aef009601c9f009",
     "ui/src/host.css": "b0dfbedac97f5e4688a9bf6f079b63a7016364362bbf01dd838fdcb0dd7bb370",
     "ui/src/main.jsx": "b80b338d46727ab999d45c291bcd25b93e21cc640c9e2adb2c0416e0ffc5082e",
     "ui/src/overseas-template-fields.jsx": "9e898fb2a4087978ffa2094e1f3847787f670b2300e14301fd355d71d89d8736",
-    "ui/src/overseas-template.jsx": "67998045e0a9eb628ceb6b3e2edf643f9590d9b46affe54f333ea3cb7ecdfd7d",
+    "ui/src/overseas-template.jsx": "6abb88d7b0adb419f0521bb4123827d1261c98f5d7b63c703d7dc2e3ab55ab8c",
     "ui/src/qualification-controller.js": "72b4c6de8cd574b3ae10240002c1331954e6bc39fc6d8a54bd89c31c1e42f73f",
     "ui/src/qualification-wizard.jsx": "5fe7b68bc32f5ba46f9fae4dd3460ba99d668a91c43b3cb2a63b844788548191",
     "ui/src/qualification.jsx": "d21207a0617c202690a879a96a8f69f8fec1b9f3f6de32bca4e7acb52c50f2d2",
@@ -37,5 +37,5 @@
     "ui/src/traffic.jsx": "be623f2d93d86401349559aebe196c04524f65d391585e63e73ee1a1cce11348",
     "ui/vite.config.js": "8528c3ae9e50f93872b58562ba2cbb4b4b7c1d2d78e2d9e0b88073579eb69765"
   },
-  "htmlSha256": "e574d163f6fcca4b867b0cf88db68beae313950d2e48cc1f61282d317735e1a1"
+  "htmlSha256": "6d33ca0eac739bfeec206c6d437302719ce34dec46bb6ee1614a23a6bf24ff6f"
 }

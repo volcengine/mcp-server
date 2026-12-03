@@ -265,7 +265,7 @@ async def test_query_contracts_keep_get_and_post_distinct(mcp, api_calls):
 
 async def test_tools_are_named_business_operations(mcp):
     tools = {tool.name: tool for tool in await mcp.list_tools()}
-    assert len(tools) == 44
+    assert len(tools) == 43
     removed = {
         "execute_sms_operation",
         "get_sms_operation_result",
@@ -287,7 +287,7 @@ async def test_tools_are_named_business_operations(mcp):
             "submit_sms_service_onboarding", "send_batch_test_sms",
             "prepare_material_upload", "complete_material_upload",
             "prepare_recipients_upload", "complete_recipients_upload",
-            "preview_template", "preview_overseas_template",
+            "preview_template",
         }:
             assert tool.output_schema
         assert "ctx" not in tool.input_schema["properties"]

@@ -98,6 +98,37 @@ def test_confirmation_binds_selection_identity_and_snapshot(change):
         assert all(action == "ListAllSmsProduct" for action, _ in calls)
 
 
+def test_unselected_product_state_and_protocol_changes_do_not_invalidate_confirmation():
+    value = account({"sms": 0, "sms_intl": 0}, [])
+    activated = False
+
+    def respond(action, params):
+        nonlocal activated
+        if action == "ListAllSmsProduct":
+            return account({"sms": 2 if activated else 0, "sms_intl": value["list"][1]["status"]}, value["documents"])
+        if action == "ConfirmProtocolDocument":
+            assert params == {"product": "sms", "documents": [68938, 67343, 67416, 66708]}
+            return {"success": params["documents"], "fail": []}
+        assert action == "ActivateSmsProductInOneStep" and params == {"product": ["sms"]}
+        activated = True
+        return {"list": [{"product": "sms", "orderStatus": 1}]}
+
+    with form_api(respond) as (call, calls):
+        overview = private(call("get_sms_service_onboarding", {"product": "all"}))
+        sms_option = next(opt for opt in overview["selectionOptions"] if opt["products"] == ["sms"])
+        # 提交前未勾选的国际商品状态及国际专属协议发生变化，不应阻断只开通国内短信。
+        value["list"][1]["status"] = 2
+        value["documents"] = [136520]
+        result = private(call("submit_sms_service_onboarding", {
+            "product": "all", "products": ["sms"], "confirmation": sms_option["confirmation"],
+        }))
+        assert result["status"] == "available"
+        assert [action for action, _ in calls] == [
+            "ListAllSmsProduct", "ListAllSmsProduct", "ConfirmProtocolDocument",
+            "ActivateSmsProductInOneStep", "ListAllSmsProduct",
+        ]
+
+
 def test_all_confirmation_cannot_submit_single_product():
     with form_api(lambda *_: account()) as (call, calls):
         view = private(call("get_sms_service_onboarding", {"product": "all", "products": ["sms"]}))
