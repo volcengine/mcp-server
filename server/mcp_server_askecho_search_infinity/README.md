@@ -128,8 +128,6 @@ uv run mcp-server-askecho-search-infinity -t streamable-http
 ### UVX
 鉴权信息，火山引擎 AK/SK 与 `ASK_ECHO_SEARCH_INFINITY_API_KEY` 二选一即可
 
-使用 API Key 时，可在 `env` 中设置 `ASK_ECHO_SEARCH_INFINITY_API_URL` 指定完整搜索请求地址（含路径），默认值为 `https://open.feedcoopapi.com/search_api/web_search`。
-
 #### 推荐：从 PyPI 或已配置的火山镜像源安装
 
 该方式不依赖 GitHub，`>=0.2.0` 会自动使用可获取的最新发布版本。
