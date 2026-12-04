@@ -380,7 +380,7 @@ wheels = [
 
 [[package]]
 name = "mcp-server-askecho-search-infinity"
-version = "0.2.1"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
