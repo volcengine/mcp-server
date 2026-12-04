@@ -1,6 +1,6 @@
 # 联网搜索API MCP Server
 ## 版本信息
-v0.2.0
+v0.2.1
 ## 产品描述
 火山引擎联网搜索API，提供豆包搜索 Custom 版网页与基础图片搜索能力，帮助大模型获取更准确、更新鲜的外部信息。
 ## 分类
@@ -128,9 +128,22 @@ uv run mcp-server-askecho-search-infinity -t streamable-http
 ### UVX
 鉴权信息，火山引擎 AK/SK 与 `ASK_ECHO_SEARCH_INFINITY_API_KEY` 二选一即可
 
+从 v0.2.1 起，使用 API Key 时，可在 MCP 客户端的 `env` 中设置 `ASK_ECHO_SEARCH_INFINITY_API_URL`，将搜索请求发往兼容联网搜索 API 的代理。请填写完整 HTTP(S) 地址，包含代理接收 POST 请求的路径。例如：
+
+```json
+{
+  "env": {
+    "ASK_ECHO_SEARCH_INFINITY_API_URL": "http://127.0.0.1:8080/services/web-search",
+    "ASK_ECHO_SEARCH_INFINITY_API_KEY": "<代理接受的密钥>"
+  }
+}
+```
+
+代理会收到原搜索请求体和 `Authorization: Bearer <密钥>`。自定义地址返回重定向时，搜索调用会报错。省略 `ASK_ECHO_SEARCH_INFINITY_API_URL` 时，API Key 模式默认请求 `https://open.feedcoopapi.com/search_api/web_search`。
+
 #### 推荐：从 PyPI 或已配置的火山镜像源安装
 
-该方式不依赖 GitHub，`>=0.2.0` 会自动使用可获取的最新发布版本。
+该方式不依赖 GitHub，`>=0.2.1` 会自动使用可获取的最新发布版本。
 
 ```json
 {
@@ -139,7 +152,7 @@ uv run mcp-server-askecho-search-infinity -t streamable-http
       "command": "uvx",
       "args": [
         "--from",
-        "mcp-server-askecho-search-infinity>=0.2.0",
+        "mcp-server-askecho-search-infinity>=0.2.1",
         "mcp-server-askecho-search-infinity"
       ],
       "env": {

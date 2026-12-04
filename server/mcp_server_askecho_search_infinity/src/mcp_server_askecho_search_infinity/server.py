@@ -72,7 +72,7 @@ async def web_search(
         )
 
         if config.api_key is not None and len(config.api_key) > 0:
-            return await web_search_api_key_auth(config.api_key, req, "web_search")
+            return await web_search_api_key_auth(config.api_key, req, "web_search", api_url=config.api_url)
         else:
             return await web_search_volcengine_auth(config.volcengine_ak, config.volcengine_sk, req, "web_search")
     except Exception:
