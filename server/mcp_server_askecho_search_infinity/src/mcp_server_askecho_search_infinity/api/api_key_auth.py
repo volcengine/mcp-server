@@ -1,4 +1,5 @@
 import json
+import os
 import aiohttp
 from ..model import *
 
@@ -16,7 +17,7 @@ async def web_search_api_key_auth(api_key: str, req: WebSearchRequest, tool_name
 
     async with aiohttp.ClientSession() as session:
         async with session.post(
-            url=f"https://{Host}/search_api/web_search",
+            url=os.getenv("ASK_ECHO_SEARCH_INFINITY_API_URL", f"https://{Host}/search_api/web_search"),
             headers=header,
             timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_SECONDS),
             data=json.dumps(req.to_payload())
