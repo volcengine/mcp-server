@@ -6,9 +6,9 @@ import { failureSchema, materialUploadPlanSchema, recipientsUploadPlanSchema } f
 export const MAX_UPLOAD_BYTES = config.maxUploadBytes;
 
 export class OperationError extends Error {
-  constructor(message, { code, unknown = false, requestId, backendResponse, httpStatus, field } = {}) {
+  constructor(message, { code, unknown = false, requestId, backendResponse, httpStatus, field, source } = {}) {
     super(message);
-    Object.assign(this, { code, unknown, requestId, backendResponse, httpStatus, field });
+    Object.assign(this, { code, unknown, requestId, backendResponse, httpStatus, field, source });
   }
 }
 
@@ -18,7 +18,7 @@ export class SmsFormClient {
     this.controller = new AbortController();
   }
 
-  async call(name, args = {}, { write = false } = {}) {
+  async call(name, args = {}, { write = false, requireReceipt = false } = {}) {
     let response;
     try {
       response = await this.app.callServerTool({ name, arguments: args }, {
@@ -26,19 +26,21 @@ export class SmsFormClient {
       });
     } catch (cause) {
       throw new OperationError(cause instanceof Error ? cause.message : String(cause), {
-        code: cause?.code,
+        code: cause?.code, unknown: write && requireReceipt,
       });
     }
-    const envelope = response._meta?.['sms/form'] ?? response.structuredContent;
-    if (response.isError || envelope?.success !== true) {
+    const envelope = response?._meta?.['sms/form'] ?? response?.structuredContent;
+    if (response?.isError || envelope?.success !== true) {
       const checked = failureSchema.safeParse(envelope);
       const error = checked.success ? checked.data.error : null;
       throw new OperationError(checked.success ? error.message ?? '' : '参数校验或工具调用未完成，请检查表单。', {
         code: error?.code,
-        unknown: write && error?.outcome_unknown === true,
+        unknown: write && (error?.outcome_unknown === true ||
+          (requireReceipt && error?.outcome_unknown !== false && (!envelope?.action || error?.code == null))),
         requestId: envelope?.request_id,
         backendResponse: error?.backend_response,
         httpStatus: error?.http_status,
+        source: error?.source,
       });
     }
     return envelope.result;

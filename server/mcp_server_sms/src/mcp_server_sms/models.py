@@ -5,12 +5,36 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Channel = Literal["CN_OTP", "CN_NTC", "CN_MKT"]
+OverseasChannel = Literal["I18N_OTP", "I18N_MKT"]
+AnyChannel = Literal["CN_OTP", "CN_NTC", "CN_MKT", "I18N_OTP", "I18N_MKT"]
+SmsProduct = Literal["sms", "sms_intl"]
+SmsOnboardingProduct = Literal["sms", "sms_intl", "all"]
+SelectedSmsProducts = Annotated[list[SmsProduct], Field(min_length=1, max_length=2)]
 Mobile = Annotated[str, Field(pattern=r"^1[3-9][0-9]{9}$")]
+OverseasMobile = Annotated[str, Field(pattern=r"^(?:\+|00)[1-9][0-9]{5,14}$")]
+SenderId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-](?:[A-Za-z0-9_ -]{0,13}[A-Za-z0-9_-])?$")]
 Text = Annotated[str, Field(min_length=1)]
 
 
+def _omit_generated_titles(schema: dict, model: type[BaseModel]) -> None:
+    """SMS 输入声明内联后避免重复显示模型名和字段名，保留作者指定的标题及所有约束。"""
+    if not model.model_config.get("title") and not model.model_config.get("model_title_generator"):
+        schema.pop("title", None)
+    if model.model_config.get("field_title_generator"):
+        return
+    properties = schema.get("properties", {})
+    for name, field in model.model_fields.items():
+        if field.title is None and field.field_title_generator is None and field.json_schema_extra is None:
+            prop = properties.get(field.alias or name)
+            if prop is not None:
+                prop.pop("title", None)
+
+
 class ApiModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True, hide_input_in_errors=True)
+    model_config = ConfigDict(
+        extra="forbid", populate_by_name=True, hide_input_in_errors=True,
+        json_schema_extra=_omit_generated_titles,
+    )
 
     def payload(self) -> dict:
         return self.model_dump(by_alias=True, exclude_none=True)
@@ -185,3 +209,40 @@ class SmsSendRequest(ApiModel):
         repr=False, description="自然语言单条发送仅允许一个收件号码"
     )
     template_params: dict[str, str] = Field(default_factory=dict, alias="templateParams", repr=False)
+
+
+class OverseasTemplateApplication(ApiModel):
+    """OverseasTemplateApplication 承载国际/港澳台短信模板申请参数（area 固定 overseas，无需签名）。"""
+
+    sub_account: Text = Field(alias="subAccount")
+    name: Text
+    channel_type: OverseasChannel = Field(alias="channelType")
+    content: Text = Field(repr=False)
+    area: Literal["overseas"] = "overseas"
+    description: str | None = Field(None, alias="desc")
+
+
+class OverseasSmsSendRequest(ApiModel):
+    """OverseasSmsSendRequest 承载用户在对话中明确确认的国际/港澳台短信单发参数。"""
+
+    sub_account: Text = Field(alias="subAccount")
+    template_id: Text = Field(alias="templateId")
+    mobiles: Annotated[list[OverseasMobile], Field(min_length=1, max_length=200)] = Field(
+        repr=False, description="国际/港澳台收件号码列表（E.164 格式，单次最多 200 个，拒绝 +86）"
+    )
+    template_params: dict[str, str] = Field(default_factory=dict, alias="templateParams", repr=False)
+    from_sender: SenderId | None = Field(None, alias="from", description="可选，本次测试指定的 Sender ID。目的地报备记录按账号汇总。")
+    signature: Text | None = Field(None, alias="sign", description="可选，附带品牌签名")
+
+    @field_validator("mobiles")
+    @classmethod
+    def validate_overseas_mobiles(cls, values: list[str]) -> list[str]:
+        seen: set[str] = set()
+        for raw in values:
+            normalized = "+" + raw[2:] if raw.startswith("00") else raw
+            if normalized.startswith("+86"):
+                raise ValueError("检测到 +86 中国大陆号码，请使用国内短信发送流程")
+            if normalized in seen:
+                raise ValueError("收件人列表中存在重复手机号")
+            seen.add(normalized)
+        return values

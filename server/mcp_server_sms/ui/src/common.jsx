@@ -51,6 +51,25 @@ export function useOperation() {
   return { run, busy, error, uncertain, clearError: () => setError(null) };
 }
 
+export function ServiceLink({ client, operation, title, url }) {
+  let safeUrl;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) safeUrl = parsed.href;
+  } catch { /* 不为无效地址生成可执行链接。 */ }
+  if (!safeUrl) return <span className="service-link-fallback">{title}<code>{url}</code></span>;
+  const hostOpensLinks = Boolean(client.canOpenLinks?.());
+  return <span className="service-link-wrapper">
+    <a className="service-link" href={safeUrl} target="_blank" rel="noopener noreferrer"
+      aria-disabled={operation.busy || undefined} onClick={event => {
+        if (operation.busy || hostOpensLinks) event.preventDefault();
+        if (!operation.busy && hostOpensLinks) operation.run(() => client.openLink(safeUrl));
+      }}>{title}</a>
+    {!hostOpensLinks && <span className="service-link-fallback"><code>{safeUrl}</code>
+      <small>若客户端拦截打开，请复制此地址到浏览器查看。</small></span>}
+  </span>;
+}
+
 export function Feedback({ operation }) {
   if (!operation.error) return null;
   return <Alert className="sms-feedback" type={operation.uncertain ? 'warning' : 'error'}

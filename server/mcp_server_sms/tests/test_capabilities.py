@@ -11,11 +11,13 @@ import jsonref
 import pytest
 from conftest import auth_header, payload, rpc
 from jsonschema import Draft202012Validator
+from pydantic import ConfigDict, Field
 from starlette.testclient import TestClient
 
 from mcp_server_sms import observability
 from mcp_server_sms.auth import Credentials
 from mcp_server_sms.client import SmsClient
+from mcp_server_sms.models import ApiModel
 from mcp_server_sms.protocol import inline_schema
 from mcp_server_sms.server import build_server, create_http_app
 
@@ -294,7 +296,7 @@ async def test_template_traffic_types_and_signature_material_references(mcp, api
 
 async def test_wire_schemas_are_inline_and_keep_nested_constraints(mcp, qualification_request):
     tools = await mcp.list_tools()
-    assert len(tools) == 39
+    assert len(tools) == 43
     for tool in tools:
         for schema in (tool.input_schema, tool.output_schema):
             if schema is None:
@@ -308,6 +310,26 @@ async def test_wire_schemas_are_inline_and_keep_nested_constraints(mcp, qualific
     validator.validate({"request": qualification_request})
     del qualification_request["businessInfo"]["businessCertificateName"]
     assert not validator.is_valid({"request": qualification_request})
+
+
+def test_input_schema_keeps_authored_labels_and_data_named_title():
+    class Example(ApiModel):
+        model_config = ConfigDict(title="客户可读的表单名")
+        title: str
+        limit: int = Field(3, alias="pageSize", gt=0, title="每页条数", description="每次查询的条数")
+        example: dict = {"title": "业务值"}
+
+    schema = inline_schema(Example.model_json_schema())
+    assert schema["title"] == "客户可读的表单名"
+    assert schema["properties"]["title"] == {"type": "string"}
+    assert schema["properties"]["example"]["default"] == {"title": "业务值"}
+    field = schema["properties"]["pageSize"]
+    assert (field["title"], field["description"], field["default"]) == ("每页条数", "每次查询的条数", 3)
+    validator = Draft202012Validator(schema)
+    assert validator.is_valid({"title": "示例", "pageSize": 1})
+    assert not validator.is_valid({"pageSize": 1})
+    assert not validator.is_valid({"title": "示例", "pageSize": 0})
+    assert not validator.is_valid({"title": "示例", "extra": 1})
 
 
 def test_schema_keeps_reference_siblings_and_rejects_external_loading():

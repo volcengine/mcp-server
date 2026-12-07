@@ -133,3 +133,14 @@ a:hover { text-decoration: underline; }
   .service-actions { flex-direction: column-reverse; }
   .service-actions .arco-btn { width: 100%; }
 }
+
+.service-product-choice { align-items: flex-start; }
+.service-product-choice > .arco-checkbox { margin-top: 10px; flex-shrink: 0; }
+.service-product-choice:last-of-type { border-bottom: 1px solid var(--color-border-2); }
+.service-product-choice .service-link-fallback code { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .service-product-choice { gap: 10px; }
+  .service-product-choice .service-product-icon { display: none; }
+}
+
+.service-outcomes { padding-left: 20px; margin: 16px 0; color: var(--color-text-2); }

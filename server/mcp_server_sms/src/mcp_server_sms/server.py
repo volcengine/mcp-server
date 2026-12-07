@@ -17,7 +17,7 @@ from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import CallToolResult, ToolAnnotations
-from pydantic import Field
+from pydantic import Field, StrictInt
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -39,20 +39,34 @@ from .forms import (
     private_result,
 )
 from .models import (
+    AnyChannel,
     BatchTask,
-    Channel,
     Mobile,
+    OverseasChannel,
+    OverseasMobile,
+    OverseasSmsSendRequest,
+    OverseasTemplateApplication,
     PreviewConfirmation,
     QualificationApplication,
+    SelectedSmsProducts,
     SignatureApplication,
+    SmsOnboardingProduct,
     SmsSendRequest,
     TemplateApplication,
     Text,
 )
 from .operations import TrafficRegistration
+from .overseas_checks import (
+    list_overseas_templates,
+    normalize_overseas_mobile,
+    prepare_overseas_sms_send,
+    validate_overseas_template_submission,
+)
 from .prefill import (
     BatchFormPrefill,
+    OverseasTemplateFormPrefill,
     QualificationFormPrefill,
+    ServiceFormPrefill,
     SignatureFormPrefill,
     TemplateFormPrefill,
     TrafficFormPrefill,
@@ -61,6 +75,7 @@ from .protocol import SmsAPIError, SmsMCPServer
 from .qualification_checks import check_enterprise, enterprise_ticket
 from .queries import BatchTaskQuery, BatchTaskReference, ResourceQuery
 from .send_checks import prepare_sms_send
+from .send_logs import build_send_log_query
 from .service_onboarding import ServiceConfirmation, ServiceOnboarding
 from .template_checks import (
     prepare_template_application,
@@ -112,19 +127,22 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         # SDK 默认 INFO 会启用 HTTPX 的完整 GET URL 日志，可能包含短信正文。
         log_level="WARNING",
         instructions=(
-            "国内短信工具与表单应用。除单条短信外，业务写入由客户在页面确认后执行。"
+            "短信工具与表单应用，默认办理中国大陆短信；仅在客户明确提出国际及港澳台业务、"
+            "指定境外收件地/境外收件号码、sms_intl 商品或 I18N_* 类型时使用国际流程。账号与消息组共用。"
+            "除单条短信外，业务写入由客户在页面确认后执行。"
             "有写入或费用的操作由客户端取得用户授权后调用；工具注解不能代替授权。"
             "接口受理成功不等于短信送达；结果未知的写请求不要自动重试。"
             "服务未开通（RE:0001）时使用开通页面核对协议与商品状态。"
-            "用 open_sms_service_onboarding 交由客户阅读协议、计费说明并确认办理。"
-            "query_sms_resources 提供按行业的签名、群发目录、运营商报备和引流查询。"
+            "用 open_sms_service_onboarding 按对应商品交由客户阅读协议、计费说明并确认办理；客户希望选择商品或同时开通国内与国际短信时传 product=all，页面只支持这两个商品，不默认全选。"
+            "query_sms_resources 提供共用消息组及国内按行业的签名、群发目录、运营商报备和引流查询。"
             "创建群发使用稳定 idempotencyKey；页面一次确认后先创建任务，再启动同一 taskId。"
             "特殊通知正文按模板 TaskFields 提供。"
             "材料、验证码和个人信息应通过客户端私密渠道传入，不放进普通聊天。"
-            "用户要办理资质、签名、引流、模板或群发时，调用对应 open_* 工具并用 prefill 填已知字段。"
-            "单条短信不打开页面；对话中补齐消息组、签名、模板、收件号码和变量值，"
+            "用户要办理资质、签名、引流、模板、国际模板或群发时，调用对应 open_* 工具并用 prefill 填已知字段。"
+            "单条短信不打开页面；国内单发在对话中补齐消息组、签名、模板、收件号码和变量值，"
             "先调用 preview_sms_send 展示掩码号码和渲染正文，用户明确确认该预览后，"
-            "再把原请求与完整 confirmation 交给 send_sms；确认超过 expires_at、"
+            "再把原请求与完整 confirmation 交给 send_sms；国际试发仅在客户明确要求后使用 "
+            "preview_overseas_sms_send 与 send_overseas_sms；确认超过 expires_at、"
             "参数或资源变化须重新预览。"
             "未知项留空，打开和恢复页面不等于授权提交。"
         ),
@@ -245,6 +263,13 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         """打开国内短信模板申请页面，预填正文、用途、变量、签名和适用消息组。"""
         return open_form("template", prefill)
 
+    @mcp.tool(annotations=READ, structured_output=True, meta=FORM_META)
+    async def open_overseas_template_form(
+        prefill: OverseasTemplateFormPrefill | None = None,
+    ) -> FormToolResult:
+        """打开国际/港澳台短信模板申请页面，预填消息组、名称、类型、用途和正文；无需签名。"""
+        return open_form("overseas_template", prefill)
+
     @mcp.tool(annotations=READ, structured_output=True)
     async def query_batch_tasks(ctx: Context, request: BatchTaskQuery) -> dict[str, Any]:
         """查询群发列表或按 ID 读取详情；列表未出现任务不能代替详情查询。"""
@@ -257,7 +282,7 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
 
     @mcp.tool(annotations=READ, structured_output=True)
     async def query_sms_resources(ctx: Context, request: ResourceQuery) -> dict[str, Any]:
-        """补充国内短信只读查询；action 与 params 使用对应的明确契约。
+        """查询共用消息组及国内短信只读资源；action 与 params 使用对应的明确契约。
 
         覆盖签名可绑定资质、启用消息组、按行业签名、群发模板目录、链接/号码及关联模板、
         正文引流检查、组合模板报备、三网报备状态和任务级正文预检。
@@ -267,30 +292,38 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         """
         return await invoke(ctx, request.action, request.params.payload())
 
-
-
     @mcp.tool(annotations=READ, structured_output=True, meta=FORM_META)
-    async def open_sms_service_onboarding() -> FormToolResult:
-        """打开国内短信开通与协议更新表单，客户在表单内阅读并确认。"""
-        return open_form("service")
+    async def open_sms_service_onboarding(product: SmsOnboardingProduct = "sms") -> FormToolResult:
+        """打开短信开通表单：sms 国内、sms_intl 国际/港澳台、all 双商品选择；开表不办理，客户阅读协议后确认。"""
+        prefill = ServiceFormPrefill(product=product) if product != "sms" else None
+        return open_form("service", prefill)
 
     @mcp.tool(annotations=READ, structured_output=False, meta=APP_ONLY_META)
-    async def get_sms_service_onboarding(ctx: Context) -> CallToolResult:
-        """读取本账号的国内短信状态、待确认协议和计费说明。"""
+    async def get_sms_service_onboarding(
+        ctx: Context, product: SmsOnboardingProduct = "sms",
+        products: SelectedSmsProducts | None = None,
+    ) -> CallToolResult:
+        """读取短信状态与协议；all 不传 products 时列出双商品，传选择后生成确认票据。"""
         credentials = credentials_for(ctx)
         view = await onboarding.read(
-            lambda action, params: invoke_as(credentials, action, params), credentials
+            lambda action, params: invoke_as(credentials, action, params),
+            credentials,
+            product=product, products=products,
         )
         return private_result({"success": True, "action": "get_sms_service_onboarding", "result": view})
 
     @mcp.tool(annotations=WRITE, structured_output=False, meta=APP_ONLY_META)
     async def submit_sms_service_onboarding(
-        ctx: Context, confirmation: ServiceConfirmation
+        ctx: Context, confirmation: ServiceConfirmation, product: SmsOnboardingProduct = "sms",
+        products: SelectedSmsProducts | None = None,
     ) -> CallToolResult:
         """提交客户在当前账号上明确确认的协议更新或开通申请，提交后回查状态。"""
         credentials = credentials_for(ctx)
         view = await onboarding.submit(
-            lambda action, params: invoke_as(credentials, action, params), credentials, confirmation
+            lambda action, params: invoke_as(credentials, action, params),
+            credentials,
+            confirmation,
+            product=product, products=products,
         )
         return private_result({
             "success": True, "action": "submit_sms_service_onboarding",
@@ -503,18 +536,34 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         sub_accounts: list[str] | None = None,
         page: Page = 1,
         page_size: PageSize = 20,
+        area: Literal["cn", "overseas"] = "cn",
+        name: str | None = None,
+        channel_type: OverseasChannel | None = None,
+        exact_name: bool = False,
+        custom_only: bool = False,
     ) -> dict[str, Any]:
-        """查询一页模板、审核状态和变量，不在 MCP 中进行内容匹配或缓存。"""
-        return await invoke(
-            ctx,
-            "ListSmsTemplateForAgent",
-            {
-                "TemplateId": template_id,
-                "Signatures": signatures,
-                "SubAccounts": sub_accounts,
-                "Page": page,
-                "PageSize": page_size,
-            },
+        """默认查询一页国内普通模板、审核状态和变量（area="cn"），不在 MCP 中做国内内容匹配或缓存。
+
+        国内群发模板目录使用 query_sms_resources 的 ListBatchTemplatesForAgent。
+        国际及港澳台模板传 area="overseas"。指定单个消息组时先列自建模板，省略消息组时查公共模板。
+        完整列举按 nextPageIndex 续查，nextSource=public 表示自建已读完。查自建审核传 custom_only=True，核对同名申请可传 exact_name=True。
+        """
+        if exact_name and (area != "overseas" or not name or not sub_accounts):
+            raise ToolError("精确名称核对需要指定消息组和国际模板名称")
+        if area == "cn":
+            if name is not None or channel_type is not None or custom_only:
+                raise ToolError("name、channel_type 和 custom_only 仅适用于国际模板")
+            return await invoke(ctx, "ListSmsTemplateForAgent", {
+                "TemplateId": template_id, "Signatures": signatures,
+                "SubAccounts": sub_accounts, "Page": page, "PageSize": page_size,
+            })
+
+        credentials = credentials_for(ctx)
+        return await list_overseas_templates(
+            lambda action, params: invoke_as(credentials, action, params),
+            sub_accounts=sub_accounts, signatures=signatures, template_id=template_id,
+            name=name, channel_type=channel_type, page=page, page_size=page_size,
+            exact_name=exact_name, custom_only=custom_only,
         )
 
     @mcp.tool(annotations=READ, structured_output=True)
@@ -573,6 +622,19 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
             ))
         return await call("ApplySmsTemplateV2ForAgent", template_apply_payload(view))
 
+    @mcp.tool(annotations=WRITE, structured_output=True, meta=APP_ONLY_META)
+    async def submit_overseas_template(
+        ctx: Context, request: OverseasTemplateApplication
+    ) -> dict[str, Any]:
+        """核对国际/港澳台模板申请参数和消息组后提交（ApplySmsTemplate，area=overseas）。"""
+        credentials = credentials_for(ctx)
+
+        async def call(action, params):
+            return await invoke_as(credentials, action, params)
+
+        body = await validate_overseas_template_submission(call, request)
+        return await call("ApplySmsTemplate", body)
+
     @mcp.tool(annotations=READ, structured_output=True)
     async def preview_sms_send(ctx: Context, request: SmsSendRequest) -> dict[str, Any]:
         """核对单条短信的当前模板、消息组和变量，返回掩码号码与渲染正文；不会发送。"""
@@ -612,6 +674,59 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
             "TemplateParam": json.dumps(request.template_params, ensure_ascii=False, separators=(",", ":")),
         })
 
+    @mcp.tool(annotations=READ, structured_output=True)
+    async def preview_overseas_sms_send(
+        ctx: Context, request: OverseasSmsSendRequest
+    ) -> dict[str, Any]:
+        """客户明确要试发时，核对国际模板和本次 E.164 测试号码，返回掩码号码、渲染正文及确认凭据。"""
+        credentials = credentials_for(ctx)
+        view = await prepare_overseas_sms_send(
+            lambda action, params: invoke_as(credentials, action, params),
+            request,
+            credentials,
+        )
+        return {"success": True, "action": "preview_overseas_sms_send", "result": view, "error": None}
+
+    @mcp.tool(annotations=WRITE, structured_output=True)
+    async def send_overseas_sms(
+        ctx: Context, request: OverseasSmsSendRequest, confirmation: PreviewConfirmation
+    ) -> dict[str, Any]:
+        """复核已确认的国际/港澳台短信预览后调用 SendSms 发送；产生费用，结果未知时不自动重试。"""
+        credentials = credentials_for(ctx)
+
+        async def call(action, params):
+            return await invoke_as(credentials, action, params)
+
+        view = await prepare_overseas_sms_send(
+            call, request, credentials, expires_at=confirmation.expires_at
+        )
+        if not hmac.compare_digest(confirmation.signature, view["confirmation"]["signature"]):
+            raise SmsAPIError(failure(
+                "SendSms",
+                "overseas_send_confirmation_changed",
+                "国际短信参数、账号或模板资源已变化，请重新预览并确认",
+            ))
+        if int(time()) >= confirmation.expires_at:
+            raise SmsAPIError(failure(
+                "SendSms",
+                "overseas_send_confirmation_expired",
+                "国际短信发送预览已过期，请重新预览并确认",
+            ))
+        normalized_mobiles = [normalize_overseas_mobile(item) for item in request.mobiles]
+        body: dict[str, Any] = {
+            "SmsAccount": request.sub_account,
+            "TemplateID": request.template_id,
+            "PhoneNumbers": ",".join(normalized_mobiles),
+            "TemplateParam": json.dumps(
+                request.template_params, ensure_ascii=False, separators=(",", ":")
+            ),
+        }
+        if request.from_sender:
+            body["From"] = request.from_sender
+        if request.signature:
+            body["Sign"] = request.signature
+        return await call("SendSms", body)
+
     @mcp.tool(annotations=WRITE, structured_output=False, meta=APP_ONLY_META)
     async def send_batch_test_sms(ctx: Context, request: BatchTestSend) -> CallToolResult:
         """向表单中单独确认的一个号码试发，产生短信及费用，返回回执查询用的 Message ID。"""
@@ -623,39 +738,36 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         })
         return private_result({**envelope, "result": batch_test_receipt(envelope, requested_at)})
 
-    @mcp.tool(annotations=READ, structured_output=True)
+    @mcp.tool_with_strict_arguments(annotations=READ, structured_output=True)
     async def list_send_logs(
         ctx: Context,
         sub_account: Text | None = None,
         message_id: str | None = None,
-        mobile: Mobile | None = None,
+        mobile: Mobile | OverseasMobile | None = None,
         template_id: str | None = None,
         signature: str | None = None,
-        from_time: int | None = None,
-        to_time: int | None = None,
+        from_time: Annotated[StrictInt, Field(gt=0)] | None = None,
+        to_time: Annotated[StrictInt, Field(gt=0)] | None = None,
         page: Page = 1,
         page_size: PageSize = 20,
     ) -> dict[str, Any]:
-        """查询发送日志和回执。请求时间为 Unix 秒；返回 SendTime/ReceiptTime 为毫秒。
+        """查询发送日志和回执。请求时间为 Unix 秒（默认最近 24 小时）；返回 SendTime/ReceiptTime 为毫秒。
 
-        省略消息组查询当前主账户。完整号码和正文不进入返回；保留回执和公开错误码。
-        核对某次发送时使用其 Message ID。列表为空不等于发送失败，不据此重发。
+        省略消息组查询当前主账户。分页和 Total 沿用接口回包，可同时包含国内与国际记录，按 ChannelType 识别类型。
+        完整号码和正文不进入返回；保留回执和公开错误码。核对某次发送时使用其 Message ID。
+        列表为空不等于发送失败，不据此重发。
         """
-        return await invoke(
-            ctx,
-            "ListSmsSendLogForAgent",
-            {
-                "SubAccount": sub_account,
-                "MessageId": message_id,
-                "Mobile": mobile,
-                "TemplateId": template_id,
-                "Signature": signature,
-                "FromTime": from_time,
-                "ToTime": to_time,
-                "Page": page,
-                "PageSize": page_size,
-            },
-        )
+        params = {
+            "SubAccount": sub_account, "MessageId": message_id,
+            "Mobile": "+" + mobile[2:] if mobile and mobile.startswith("00") else mobile,
+            "TemplateId": template_id, "Signature": signature,
+            "FromTime": from_time, "ToTime": to_time, "Page": page, "PageSize": page_size,
+        }
+        try:
+            query = build_send_log_query(params, int(time()))
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return await invoke(ctx, "ListSmsSendLogForAgent", query)
 
     @mcp.tool(annotations=READ, structured_output=True)
     async def get_send_statistics(
@@ -663,27 +775,38 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
         start_time: PositiveInt,
         end_time: PositiveInt,
         sub_account: str | None = None,
-        channel_type: Channel | list[Channel] | None = None,
+        channel_type: AnyChannel | list[AnyChannel] | None = None,
         signature: str | list[str] | None = None,
         template_id: str | list[str] | None = None,
         project: str | None = None,
+        iso_code: str | list[str] | None = None,
+        carrier: str | None = None,
         standard_error_codes: list[str] | None = None,
+        is_domestic: Literal[1, 2] = 1,
         not_split: bool = False,
         date_group: Literal[0, 1] | None = None,
         sms_account_group: Literal[0, 1] | None = None,
         channel_group: Literal[0, 1] | None = None,
         signature_group: Literal[0, 1] | None = None,
         template_id_group: Literal[0, 1] | None = None,
+        iso_code_group: Literal[0, 1] | None = None,
+        carrier_group: Literal[0, 1] | None = None,
         standard_error_code_group: Literal[0, 1] | None = None,
     ) -> dict[str, Any]:
-        """查询国内短信 V4 聚合统计；支持按日期、消息组、模板和失败码分组。
+        """查询国内（is_domestic=1）或国际/港澳台（is_domestic=2）短信 V4 聚合统计。
 
-        时间为 Unix 秒，最多 90 天。省略消息组/项目查询账号全量，NotSplit 选择拆分口径。
-        类型、签名、模板可传单个值或数组；服务端 DataPoints 和计数原样返回。
+        时间为 Unix 秒，最多 90 天。支持按日期、消息组、通道、模板、国家/地区（iso_code_group）、
+        运营商（carrier_group）和失败码分组；省略消息组/项目查询账号全量，NotSplit 选择拆分口径。
+        类型、签名、模板、国家/地区可传单值或数组；carrier 筛选仅接受单个运营商名称字符串，多运营商对比使用 carrier_group=1。
         历史数据的日粒度与近期实时数据分别解释，不把聚合条数当作消息数量。
         """
         if end_time <= start_time:
             raise ToolError("end_time 必须大于 start_time")
+        channels = [channel_type] if isinstance(channel_type, str) else channel_type
+        if channels:
+            allowed = {"CN_OTP", "CN_NTC", "CN_MKT"} if is_domestic == 1 else {"I18N_OTP", "I18N_MKT"}
+            if any(item not in allowed for item in channels):
+                raise ToolError("channel_type 与 is_domestic 不匹配：国内仅支持 CN_*，国际/港澳台仅支持 I18N_*")
         return await invoke(
             ctx,
             "GetTotalSendCountStatV4ForAgent",
@@ -692,17 +815,21 @@ def build_server(client: SmsClient | None = None, uploader: FileUploader | None 
                 "EndTime": end_time,
                 "SmsAccount": sub_account,
                 "Project": project,
-                "ChannelType": [channel_type] if isinstance(channel_type, str) else channel_type,
+                "ChannelType": channels,
                 "Signature": [signature] if isinstance(signature, str) else signature,
                 "TemplateId": [template_id] if isinstance(template_id, str) else template_id,
+                "IsoCode": [iso_code] if isinstance(iso_code, str) else iso_code,
+                "Carrier": carrier,
                 "StandardErrorCode": standard_error_codes,
-                "IsDomestic": 1,
+                "IsDomestic": is_domestic,
                 "NotSplit": not_split,
                 "DateGroup": date_group,
                 "SmsAccountGroup": sms_account_group,
                 "ChannelGroup": channel_group,
                 "SignatureGroup": signature_group,
                 "TemplateIdGroup": template_id_group,
+                "IsoCodeGroup": iso_code_group,
+                "CarrierGroup": carrier_group,
                 "StandardErrorCodeGroup": standard_error_code_group,
             },
         )
