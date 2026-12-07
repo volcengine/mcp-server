@@ -118,7 +118,7 @@ uv run mcp-server-sms --transport stdio
 
 ```bash
 uv build
-uvx --from ./dist/mcp_server_sms-0.3.0-py3-none-any.whl mcp-server-sms --transport stdio
+uvx --from ./dist/mcp_server_sms-0.4.0-py3-none-any.whl mcp-server-sms --transport stdio
 ```
 
 功能取决于实际安装版本；仓库代码更新不等于线上函数已更新。
@@ -146,7 +146,7 @@ HTTP 连接池随 MCP 服务启动和关闭，凭据和签名头仍逐请求生�
 
 ## 验证和发布
 
-### 0.3.0 接入
+### 0.4.0 接入
 
 客户端、表单资源和 MCP 包一起升级，工具入口以本文当前接口表和服务返回的 Schema 为准。
 
@@ -169,4 +169,4 @@ uv run python -m twine check dist/*
 
 请求字段参照[官方短信 SDK](https://github.com/volcengine/volcengine-python-sdk/tree/3b116781c5b8bb648f215b29587f2ec74d9e5d02/volcenginesdkvolcsms)，请求签名使用[官方 Python SDK](https://github.com/volcengine/volc-sdk-python)。资质扩展 Action 按现有短信服务契约接入，需确认部署账号的接口可用性。
 
-源码版本为 0.3.0。复用仓库现有 PR 构建检查和合入后的 PyPI 发布流程，发布权限由维护者提供；包发布、veFaaS 升级和 ATS/Plugin 上架是分别执行的操作。许可证为 Apache-2.0。
+源码版本为 0.4.0。修改 `pyproject.toml` 中的 `project.version` 后，仓库工作流会在 PR 中构建并检查新包，合入 `main` 后使用维护者配置的权限发布到 PyPI。包发布、veFaaS 升级和 ATS/Plugin 上架分别执行。许可证为 Apache-2.0。
