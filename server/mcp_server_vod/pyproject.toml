@@ -6,7 +6,8 @@ description = " MCP server for vod"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "mcp>=1.12.0",
+    # VOD uses mcp.server.fastmcp, which was removed in MCP SDK 2.x.
+    "mcp>=1.30.0,<2",
     "pydantic>=2.11.3",
     "python-dotenv>=1.1.0",
     "retry>=0.9.2",
