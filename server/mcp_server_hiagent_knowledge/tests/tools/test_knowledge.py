@@ -126,6 +126,37 @@ def test_grep_required_fields(kwargs: dict[str, Any]) -> None:
         grep_knowledge_chunks(RecordingClient(), **kwargs)
 
 
+def test_grep_global_when_dataset_ids_omitted() -> None:
+    client = RecordingClient()
+    grep_knowledge_chunks(
+        client,
+        pattern="ERR\\d+",
+        require_workspace=False,
+        require_dataset_ids=False,
+    )
+    assert client.calls[0]["body"] == {
+        "ToolName": "grep_chunks",
+        "GrepChunks": {"Pattern": "ERR\\d+", "GrepScope": "global"},
+    }
+
+
+def test_grep_explicit_grep_scope_passthrough() -> None:
+    client = RecordingClient()
+    grep_knowledge_chunks(
+        client,
+        dataset_ids=["ds-1"],
+        pattern="p",
+        grep_scope="global",
+        require_workspace=False,
+        require_dataset_ids=False,
+    )
+    assert client.calls[0]["body"] == {
+        "DatasetIDs": ["ds-1"],
+        "ToolName": "grep_chunks",
+        "GrepChunks": {"Pattern": "p", "GrepScope": "global"},
+    }
+
+
 # --- list_document_infos (list_doc_infos) -----------------------------------
 
 

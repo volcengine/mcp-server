@@ -219,13 +219,14 @@ grep_knowledge_chunks(
 ```
 
 Parameters:
-- `workspace_id` (必须): 知识库所属的 workspace ID
-- `dataset_ids` (必须): 要检索的知识库 ID 列表，至少 1 个
-- `pattern` (必须): 一条 RE2 正则（不支持反向引用/前后瞻）
-- `queries` (可选): 用于缩小候选集的查询词
-- `limit` (可选): 命中上限
-- `grep_type` (可选): 扫描范围，`dataset_ids`（默认）或 `resource_ids`
-- `resource_ids` (可选): 限定扫描的文档/资源 ID 列表；当 `grep_type` 为 `resource_ids` 时必填
+- `workspace_id`（`v3.3.0` 可选，`v3.1.0`/`v3.2.1` 必须）：消费空间 ID；`v3.3.0` 省略时按调用者可见范围鉴权
+- `dataset_ids`（`v3.3.0` 可选，`v3.1.0`/`v3.2.1` 必须）：要检索的知识库 ID 列表；`v3.3.0` 省略或为空时走全局 grep（自动置 `GrepScope="global"`）
+- `pattern`（必须）：一条 RE2 正则（不支持反向引用/前后瞻）
+- `queries`（可选）：用于缩小候选集的查询词
+- `limit`（可选）：命中上限
+- `grep_type`（可选）：扫描范围，`dataset_ids`（默认）或 `resource_ids`
+- `grep_scope`（可选，`v3.3.0`）：检索范围，如 `global` 或 `specified`；省略 `dataset_ids` 时默认 `global`
+- `resource_ids`（可选）：限定扫描的文档/资源 ID 列表；当 `grep_type` 为 `resource_ids` 时必填
 
 #### list_document_infos
 

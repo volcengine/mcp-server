@@ -84,6 +84,20 @@ def test_v330_retrieval_and_get_dataset_allow_omitting_workspace():
     assert client.calls[0]["action"] == "CallKnowledgeTool"
     assert client.calls[0]["body"] == {"DatasetIDs": ["ds"], "ToolName": "knowledge_search", "KnowledgeSearch": {"Queries": ["q"]}}
 
+def test_v330_grep_allows_omitting_dataset_ids_for_global_grep():
+    client = RecordingClient()
+    server = load_version_module("v3.3.0").create_mcp_server(client=client)
+    tools = asyncio.run(server.list_tools())
+    grep_tool = next(t for t in tools if t.name == "grep_knowledge_chunks")
+    assert grep_tool.parameters.get("required", []) == ["pattern"]
+
+    asyncio.run(server.call_tool("grep_knowledge_chunks", {"pattern": "ERR\\d+"}))
+    assert client.calls[0]["action"] == "CallKnowledgeTool"
+    assert client.calls[0]["body"] == {
+        "ToolName": "grep_chunks",
+        "GrepChunks": {"Pattern": "ERR\\d+", "GrepScope": "global"},
+    }
+
 def test_v330_read_wiki_source_doc_uses_dedicated_subtool():
     client_v330 = RecordingClient()
     server_v330 = load_version_module("v3.3.0").create_mcp_server(client=client_v330)

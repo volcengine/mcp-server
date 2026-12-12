@@ -229,12 +229,13 @@ grep_knowledge_chunks(
 ```
 
 Parameters:
-- `workspace_id` (required): the workspace id the datasets belong to.
-- `dataset_ids` (required): dataset ids to search, at least one.
+- `workspace_id` (optional on `v3.3.0`, required on `v3.1.0`/`v3.2.1`): consuming workspace id; omit/blank on `v3.3.0` to authorize across visible datasets.
+- `dataset_ids` (optional on `v3.3.0`, required on `v3.1.0`/`v3.2.1`): dataset ids to search; omit/empty on `v3.3.0` to run global grep (`GrepScope="global"`) across all visible datasets.
 - `pattern` (required): one RE2 regular expression (no backreferences/lookarounds).
 - `queries` (optional): queries to narrow the candidate set.
 - `limit` (optional): maximum number of matches.
 - `grep_type` (optional): scan scope, `dataset_ids` (default) or `resource_ids`.
+- `grep_scope` (optional, `v3.3.0`): grep scope such as `global` or `specified`; defaults to `global` when `dataset_ids` is omitted/empty.
 - `resource_ids` (optional): document/resource ids to restrict the scan to; required when `grep_type` is `resource_ids`.
 
 #### list_document_infos

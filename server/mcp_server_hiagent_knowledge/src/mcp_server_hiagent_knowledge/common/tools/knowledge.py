@@ -104,12 +104,13 @@ def _call_knowledge_engine(
     client: OpenAPIClient,
     *,
     workspace_id: str | None = None,
-    dataset_ids: Sequence[str],
+    dataset_ids: Sequence[str] | None = None,
     tool_name: str,
     parameter_field: str | None = None,
     parameter_object: dict[str, object] | None = None,
     user_info: Mapping[str, object] | None = None,
     require_workspace: bool = True,
+    require_dataset_ids: bool = True,
     known_tool_names: tuple[str, ...] = KNOWN_TOOL_NAMES,
 ) -> dict[str, object]:
     """Assemble and send a knowledge-engine tool request.
@@ -128,7 +129,7 @@ def _call_knowledge_engine(
 
     if require_workspace and not workspace_id:
         raise ValueError("workspace_id is required")
-    if not dataset_ids:
+    if require_dataset_ids and not dataset_ids:
         raise ValueError("dataset_ids must contain at least one dataset id")
     if tool_name not in known_tool_names:
         raise ValueError(
@@ -136,9 +137,10 @@ def _call_knowledge_engine(
         )
 
     body: dict[str, object] = {
-        "DatasetIDs": list(dataset_ids),
         "ToolName": tool_name,
     }
+    if dataset_ids:
+        body["DatasetIDs"] = list(dataset_ids)
     if require_workspace:
         body["WorkspaceID"] = workspace_id
     elif workspace_id is not None and workspace_id.strip():
@@ -190,14 +192,16 @@ def grep_knowledge_chunks(
     client: OpenAPIClient,
     *,
     workspace_id: str | None = None,
-    dataset_ids: Sequence[str],
+    dataset_ids: Sequence[str] | None = None,
     pattern: str,
     queries: Sequence[str] | None = None,
     limit: int | None = None,
     grep_type: str | None = None,
+    grep_scope: str | None = None,
     resource_ids: Sequence[str] | None = None,
     user_info: Mapping[str, object] | None = None,
     require_workspace: bool = True,
+    require_dataset_ids: bool = True,
 ) -> dict[str, object]:
     """Match knowledge chunks by RE2 regex (grep_chunks)."""
 
@@ -211,6 +215,10 @@ def grep_knowledge_chunks(
         grep["Limit"] = limit
     if grep_type:
         grep["GrepType"] = grep_type
+    if grep_scope:
+        grep["GrepScope"] = grep_scope
+    elif not require_dataset_ids and not dataset_ids:
+        grep["GrepScope"] = "global"
     if resource_ids:
         grep["ResourceIDs"] = list(resource_ids)
 
@@ -223,6 +231,7 @@ def grep_knowledge_chunks(
         parameter_object=grep,
         user_info=user_info,
         require_workspace=require_workspace,
+        require_dataset_ids=require_dataset_ids,
     )
 
 
@@ -502,12 +511,13 @@ def _register_user_scoped_knowledge_tools(
 
     @mcp.tool(name="grep_knowledge_chunks")
     def grep_knowledge_chunks_tool(
-        dataset_ids: list[str],
         pattern: str,
+        dataset_ids: list[str] | None = None,
         workspace_id: str | None = None,
         queries: list[str] | None = None,
         limit: int | None = None,
         grep_type: str | None = None,
+        grep_scope: str | None = None,
         resource_ids: list[str] | None = None,
         user_info: dict[str, object] | None = None,
     ) -> dict[str, object]:
@@ -517,15 +527,18 @@ def _register_user_scoped_knowledge_tools(
         ``list_document_chunks`` for full context.
 
         Parameters:
-        - dataset_ids: dataset ids to search, at least one.
         - pattern: one RE2 regular expression (use ``|`` to combine; no
           backreferences/lookarounds).
+        - dataset_ids: optional dataset ids to search; omit or pass empty to
+          run a global grep across all datasets visible to the caller.
         - workspace_id: optional consuming workspace id; omit/blank to authorize
           across the caller's visible datasets.
         - queries: optional 1-5 plain-text terms to recall candidates before the
           regex is applied.
         - limit: max number of candidate matches to return.
         - grep_type: scan scope, ``dataset_ids`` (default) or ``resource_ids``.
+        - grep_scope: optional grep scope, e.g. ``global`` or ``specified``;
+          defaults to ``global`` when ``dataset_ids`` is omitted/empty.
         - resource_ids: document/resource ids to restrict the scan to; required
           when ``grep_type`` is ``resource_ids``.
         - user_info: optional caller identity, {"UserID": ..., "UserChannel": "IAM"};
@@ -540,9 +553,11 @@ def _register_user_scoped_knowledge_tools(
             queries=queries,
             limit=limit,
             grep_type=grep_type,
+            grep_scope=grep_scope,
             resource_ids=resource_ids,
             user_info=user_info,
             require_workspace=False,
+            require_dataset_ids=False,
         )
 
     @mcp.tool(name="list_document_infos")
