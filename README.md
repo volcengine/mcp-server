@@ -248,6 +248,7 @@ MCP Server列表 与 **[火山引擎大模型生态广场](https://www.volcengin
 
 - **[Time](https://github.com/modelcontextprotocol/servers/tree/main/src/time)**：Time and timezone conversion capabilities.  
 - **[Spotify](https://github.com/varunneal/spotify-mcp)**：This MCP allows an LLM to play and use Spotify.  
+- **[Contivo 占卜师](https://github.com/shaozhengkun123/yarrow)**：蓍草易经与塔罗解读服务，可起卦、查卦象与爻辞、抽牌读牌，并支持双视角对照解读。远程 Streamable HTTP：https://contivo-oracle.supersubject.ai/mcp 。  
 - **[cognee-mcp](https://github.com/topoteretes/cognee/tree/main/cognee-mcp)**：GraphRAG memory server with customizable ingestion, data processing and search.  
 - **[Contentful-mcp](https://github.com/ivo-toby/contentful-mcp)**：Read, update, delete, publish content in your Contentful space(s) from this MCP Server.  
 - **[Home Assistant](https://github.com/tevonsb/homeassistant-mcp)**：Interact with Home Assistant including viewing and controlling lights, switches, sensors, and all other Home Assistant entities.  
