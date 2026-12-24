@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from typing import Optional, Dict, List, Any
@@ -128,7 +129,7 @@ def register_tools(server: FastMCP):
 
             config = init_auth_config()
             api = MetricsApi(config)
-            return api.list_workspaces(req)
+            return await asyncio.to_thread(api.list_workspaces, req)
         except ValueError as e:
             logger.error(f"Validation error in list_workspace: {e}")
             raise
@@ -159,7 +160,7 @@ def register_tools(server: FastMCP):
 
             config = init_auth_config()
             api = MetricsApi(config)
-            return api.get_workspace_info(req)
+            return await asyncio.to_thread(api.get_workspace_info, req)
         except Exception as e:
             logger.error(f"Error in get_workspace: {e}")
             raise
@@ -201,7 +202,7 @@ def register_tools(server: FastMCP):
 
             config = init_auth_config()
             api = MetricsApi(config)
-            return api.list_query_clusters(req)
+            return await asyncio.to_thread(api.list_query_clusters, req)
         except Exception as e:
             logger.error(f"Error in list_query_clusters: {e}")
             raise
@@ -229,7 +230,7 @@ def register_tools(server: FastMCP):
 
             config = init_auth_config()
             api = MetricsApi(config)
-            return api.get_query_cluster(req)
+            return await asyncio.to_thread(api.get_query_cluster, req)
         except Exception as e:
             logger.error(f"Error in get_query_cluster: {e}")
             raise
@@ -276,7 +277,7 @@ def register_tools(server: FastMCP):
             )
 
             api = MetricsApi(config)
-            return api.list_preagg(req)
+            return await asyncio.to_thread(api.list_preagg, req)
         except Exception as e:
             logger.error(f"Error in list_preagg: {e}")
             raise
@@ -315,7 +316,7 @@ def register_tools(server: FastMCP):
             )
 
             api = MetricsApi(config)
-            return api.influx_query(req)
+            return await asyncio.to_thread(api.influx_query, req)
         except Exception as e:
             logger.error(f"Error in influx_query: {e}")
             raise
@@ -357,7 +358,7 @@ def register_tools(server: FastMCP):
             )
 
             api = MetricsApi(config)
-            return api.metrics_query(req)
+            return await asyncio.to_thread(api.metrics_query, req)
         except Exception as e:
             logger.error(f"Error in metrics_query: {e}")
             raise
