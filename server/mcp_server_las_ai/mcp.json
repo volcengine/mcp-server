@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "las-ai-mcp": {
+      "type": "streamable-http",
+      "url": "https://<REMOTE_ENDPOINT_FROM_VOLCENGINE_MCP_MARKETPLACE>/mcp"
+    }
+  }
+}
