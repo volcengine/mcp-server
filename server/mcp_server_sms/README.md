@@ -117,7 +117,7 @@ Alternatively, build and run the local wheel for this version:
 
 ```bash
 uv build
-uvx --from ./dist/mcp_server_sms-0.3.0-py3-none-any.whl mcp-server-sms --transport stdio
+uvx --from ./dist/mcp_server_sms-0.4.0-py3-none-any.whl mcp-server-sms --transport stdio
 ```
 
 Features depend on the installed version. Updating repository code does not update a deployed function.
@@ -145,7 +145,7 @@ The HTTP connection pool is owned by the MCP server lifespan and closed at shutd
 
 ## Development
 
-### Integrating 0.3.0
+### Integrating 0.4.0
 
 Upgrade the client integration, bundled form resources and MCP package together. Use the current tool table and the schemas returned by the service.
 
@@ -169,4 +169,4 @@ Tests exercise MCP, API mapping, credential isolation, uncertain writes, CSV, in
 
 API fields are checked against the [official SMS SDK](https://github.com/volcengine/volcengine-python-sdk/tree/3b116781c5b8bb648f215b29587f2ec74d9e5d02/volcenginesdkvolcsms). V4 signing uses the [official Python SDK](https://github.com/volcengine/volc-sdk-python). Qualification extension APIs use the existing SMS service contract; SDK coverage and account availability must be verified for the deployment.
 
-The source version is 0.3.0. The repository's package workflow builds PRs and publishes new versions after merge, with maintainer PyPI permissions. Package publication, veFaaS upgrades and ATS/Plugin listing are separate operations. Licensed under Apache-2.0.
+The source version is 0.4.0. Changing `project.version` in `pyproject.toml` triggers the package build check on the PR and publication to PyPI after merge to `main`, using maintainer PyPI permissions. Package publication, veFaaS upgrades and ATS/Plugin listing are separate operations. Licensed under Apache-2.0.
