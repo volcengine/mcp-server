@@ -179,7 +179,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mcp", specifier = ">=1.9.4" },
+    { name = "mcp", specifier = ">=1.9.4,<2" },
     { name = "volcengine-python-sdk", specifier = ">=3.0.1" },
 ]
 

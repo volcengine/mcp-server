@@ -213,7 +213,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "mcp", extras = ["cli"], specifier = ">=1.15.0" },
+    { name = "mcp", extras = ["cli"], specifier = ">=1.15.0,<2" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "volcengine-python-sdk", specifier = ">=4.0.0" },
 ]

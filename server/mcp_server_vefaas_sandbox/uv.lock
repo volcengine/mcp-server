@@ -147,7 +147,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "mcp", specifier = ">=1.6.0" }]
+requires-dist = [{ name = "mcp", specifier = ">=1.6.0,<2" }]
 
 [[package]]
 name = "pydantic"

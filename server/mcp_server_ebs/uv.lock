@@ -518,7 +518,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.11.14" },
     { name = "deprecated", specifier = ">=1.2.18" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "mcp", specifier = ">=1.10.0" },
+    { name = "mcp", specifier = ">=1.10.0,<2" },
     { name = "python-dotenv", specifier = ">=1.0.1" },
     { name = "volcengine", specifier = "==1.0.175" },
     { name = "volcengine-python-sdk", specifier = ">=3.0.1" },

@@ -404,7 +404,7 @@ dependencies = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.11.14" },
     { name = "deprecated", specifier = ">=1.2.18" },
-    { name = "mcp", extras = ["cli"], specifier = ">=1.10.0" },
+    { name = "mcp", extras = ["cli"], specifier = ">=1.10.0,<2" },
     { name = "volcengine-python-sdk", specifier = ">=3.0.1" },
 ]
 
