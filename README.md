@@ -83,6 +83,7 @@ MCP Server列表 与 **[火山引擎大模型生态广场](https://www.volcengin
 ### **大数据**  
 
 - **[LAS MCP](https://github.com/volcengine/mcp-server/tree/main/server/mcp_server_las)**：LAS提供多模态数据集管理及清洗能力。  
+- **[LAS AI 多模态算子 MCP](https://github.com/volcengine/mcp-server/tree/main/server/mcp_server_las_ai)**：提供 54 款 LAS 多模态算子，覆盖音视频生成剪辑理解与文档解析。  
 - **[ByteHouse MCP](https://github.com/volcengine/mcp-server/tree/main/server/mcp_server_bytehouse)**：ByteHouse MCP Server 实现大语言模型与 ByteHouse 的高效协同，支持数据开发（生成代码并应用）、查询优化（分析建议转化为策略）、集群运维（风险预测与处理）。  
 
 
