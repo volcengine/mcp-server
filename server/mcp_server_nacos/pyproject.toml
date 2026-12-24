@@ -8,7 +8,7 @@ dependencies = [
     "volcengine-python-sdk>=3.0.14",
     "requests==2.32.3",
     "pyzipper==0.3.6",
-    "mcp>=1.9.4",
+    "mcp>=1.9.4,<2",
 ]
 
 [project.scripts]

@@ -5,8 +5,8 @@ description = "MCP server for hbase"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp[cli]",
-    "mcp>=1.12.0",
+    "mcp[cli]<2",
+    "mcp>=1.12.0,<2",
     "volcengine-python-sdk>=4.0.35"
 ]
 

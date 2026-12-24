@@ -5,7 +5,7 @@ description = "Cloud Assistant MCP Server"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "mcp>=1.9.4",
+    "mcp>=1.9.4,<2",
     "volcengine-python-sdk>=3.0.1",
 ]
 

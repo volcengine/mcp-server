@@ -5,7 +5,7 @@ description = "MCP Server for Mongo"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "mcp[cli]",
+    "mcp[cli]<2",
     "volcengine-python-sdk>=3.0.1",
 ]
 
