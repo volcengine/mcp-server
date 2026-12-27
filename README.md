@@ -181,6 +181,7 @@ MCP Server列表 与 **[火山引擎大模型生态广场](https://www.volcengin
 
 ### **内容生成**  
 
+- **[MuseOn 社媒增长 MCP](https://github.com/volcengine/mcp-server/tree/main/server/mcp_server_museon)**：跨平台（TikTok/Instagram/YouTube/小红书）社媒竞品与广告洞察、爆款视频开场拆解、达人建联 UGC Brief、授权社媒发布及 Campaign 数据复盘远程 MCP（30 个 `ugc_*` 工具，Streamable HTTP + OAuth 2.1 DCR，地址 `https://mcp.museon.ai/mcp?toolset=ugc-ops`）。  
 - **[咔片-智能生成 PPT](https://github.com/cappt-team/mcp-server)**：咔片，轻量化在线演示设计。  
 - **[必优-ChatPPT](https://github.com/YOOTeam/chatppt-mcp)**：必优科技智能文档MCP Server目前已经覆盖了18个智能文档的接口能力，包括但不限于PPT创作，PPT美化，PPT生成，简历创作，简历分析，人岗匹配等场景下的文档处理能力。  
 - **[Figma](https://github.com/GLips/Figma-Context-MCP)**：为 Agent 提供 Figma 文件的布局和样式信息，增强它们准确生成设计的能力。  
