@@ -254,6 +254,7 @@ MCP Server列表 与 **[火山引擎大模型生态广场](https://www.volcengin
 - **[Home Assistant](https://github.com/tevonsb/homeassistant-mcp)**：Interact with Home Assistant including viewing and controlling lights, switches, sensors, and all other Home Assistant entities.  
 - **[Placid.app](https://github.com/felores/placid-mcp-server)**：Generate image and video creatives using Placid.app templates.  
 - **[Playwright](https://github.com/executeautomation/mcp-playwright)**：This MCP Server will help you run browser automation and webscraping using Playwright.  
+- **[Momoyu](https://github.com/Baymaxxx/momoyu-pet/tree/main/packages/momoyu-mcp)**：A local desktop cat companion for macOS and Windows. Check on your cat, find adoption options or celebrate together.  
 
 ## MCP Protocol 支持
 
